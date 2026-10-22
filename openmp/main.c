@@ -1,6 +1,7 @@
 #include <math.h>
 #include <stdlib.h>
 #include <stdio.h>
+#include <string.h>
 
 #define DATA_DOUBLE
 
@@ -203,10 +204,26 @@ data_t diff_with_ref(struct task_spec *task, data_t *computed, int k) {
     return max_diff;
 }
 
+
+int parse_argv(struct task_spec *task, int argc, char *argv[]) {
+    if (argc != 4) {
+        fprintf(stderr, "Usage: %s <N> <L> <tau>\n  L may be a float-point number or \"pi\"\n", argv[0]);
+        return 1;
+    }
+    task->N = atol(argv[1]);
+    if (!strcmp(argv[2], "pi"))
+        task->L = M_PI;
+    else
+        task->L = atof(argv[2]);
+    task->tau = atof(argv[3]);
+    return 0;
+}
+
+
 int main(int argc, char *argv[]) {
-    struct task_spec task = {
-        .N = 128, .L = M_PI, .tau = 0.1,
-    };
+    struct task_spec task;
+    if (parse_argv(&task, argc, argv))
+        return 1;
     int K = 50; // number of time steps (minus 1)
     // Since calculation of the i,j,k,(t+1) element uses only i,j,k from (t-1)'th layer,
     // we can just write the "next" layer (t+1) in place of "prev" (t-1).
