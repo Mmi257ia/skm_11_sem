@@ -2,6 +2,7 @@
 #include <stdlib.h>
 #include <stdio.h>
 #include <string.h>
+#include <omp.h>
 
 #define DATA_DOUBLE
 
@@ -40,7 +41,6 @@ inline data_t reference(data_t Lx, data_t Ly, data_t Lz,
             SIN(C(2.0)*pi*y / Ly) * // sin(x + 2pi) ==  sin(x)
             SIN(pi*z / Lz) *
            -COS(at*t);              // cos(x + pi)  == -cos(x)
-    
 }
 
 
@@ -230,6 +230,8 @@ int main(int argc, char *argv[]) {
     data_t *arrays[2];
     arrays[0] = malloc((task.N+1) * (task.N+1) * (task.N+1) * sizeof(data_t));
     arrays[1] = malloc((task.N+1) * (task.N+1) * (task.N+1) * sizeof(data_t));
+
+    double start = omp_get_wtime();
     compute_first_layers(&task, arrays[1], arrays[0]);
     for (int k = 2; k <= K; k++) {
         int next_prev_ind = k % 2;
@@ -237,6 +239,9 @@ int main(int argc, char *argv[]) {
         data_t diff = diff_with_ref(&task, arrays[next_prev_ind], k);
         printf("step #%d: max diff = %lf\n", k, diff);
     }
+    double total_time = omp_get_wtime() - start;
+    printf("Total time: %lf sec, per time layer: %lf sec\n", total_time, total_time / (K+1));
+
     free(arrays[1]);
     free(arrays[0]);
     return 0;

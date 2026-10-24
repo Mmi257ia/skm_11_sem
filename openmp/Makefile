@@ -1,6 +1,6 @@
 CC = gcc
-CFLAGS = -O3 -g -Wall
-LDLIBS = -lm
+CFLAGS = -O3 -g -Wall -fopenmp
+LDLIBS = -lm -fopenmp
 
 main: main.o
 
