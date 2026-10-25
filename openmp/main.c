@@ -1,4 +1,5 @@
 #include <math.h>
+#include <stdbool.h>
 #include <stdlib.h>
 #include <stdio.h>
 #include <string.h>
@@ -188,9 +189,9 @@ struct diff_data_t diff_with_ref(struct task_spec *task, data_t *computed, int n
 }
 
 
-int parse_argv(struct task_spec *task, int *K, int argc, char *argv[]) {
-    if (argc != 5) {
-        fprintf(stderr, "Usage: %s <N> <L> <tau> <K>\n  L may be a float-point number or \"pi\"\n", argv[0]);
+int parse_argv(struct task_spec *task, int *K, bool *json, int argc, char *argv[]) {
+    if (argc != 5 && argc != 6) {
+        fprintf(stderr, "Usage: %s <N> <L> <tau> <K> [json]\n  L may be a float-point number or \"pi\"\n", argv[0]);
         return 1;
     }
     task->N = atol(argv[1]);
@@ -200,6 +201,7 @@ int parse_argv(struct task_spec *task, int *K, int argc, char *argv[]) {
         task->L = atof(argv[2]);
     task->tau = atof(argv[3]);
     *K = atoi(argv[4]);
+    *json = argc >= 6 && !strcmp(argv[5], "json");
     return 0;
 }
 
@@ -207,7 +209,8 @@ int parse_argv(struct task_spec *task, int *K, int argc, char *argv[]) {
 int main(int argc, char *argv[]) {
     struct task_spec task;
     int K; // number of time steps (minus 1)
-    if (parse_argv(&task, &K, argc, argv))
+    bool json;
+    if (parse_argv(&task, &K, &json, argc, argv))
         return 1;
     // Since calculation of the i,j,k,(t+1) element uses only i,j,k from (t-1)'th layer,
     // we can just write the "next" layer (t+1) in place of "prev" (t-1).
@@ -215,20 +218,29 @@ int main(int argc, char *argv[]) {
     arrays[0] = malloc((task.N+1) * (task.N+1) * (task.N+1) * sizeof(data_t));
     arrays[1] = malloc((task.N+1) * (task.N+1) * (task.N+1) * sizeof(data_t));
 
+    if (json)
+        printf("{\"threads\": %d, \"N\": %lu, \"L\": %lf, \"tau\": %lf, \"measurements\": [\n",
+               omp_get_max_threads(), task.N, task.L, task.tau);
     double total_time = 0.0, first_two_steps_time = 0.0;
     for (int n = 0; n <= K; ++n) {
         int next_prev_ind = n % 2;
         double layer_start = omp_get_wtime();
         compute_layer(&task, n, arrays[next_prev_ind], arrays[1 - next_prev_ind], arrays[next_prev_ind]);
         double layer_time = omp_get_wtime() - layer_start;
-        if (n < 2)
-            first_two_steps_time += layer_time;
-        total_time += layer_time;
         struct diff_data_t diff = diff_with_ref(&task, arrays[next_prev_ind], n);
-        printf("step #%d: time = %lf, max diff = %.2le; mean diff = %.2le\n", n, layer_time, diff.max, diff.mean);
+        if (!json) {
+            if (n < 2)
+                first_two_steps_time += layer_time;
+            total_time += layer_time;
+            printf("step #%d: time = %lf, max diff = %.2le; mean diff = %.2le\n", n, layer_time, diff.max, diff.mean);
+        } else
+            printf("\t{\"time\": %lf, \"diff\": %.2le}%s\n", layer_time, diff.max, n == K ? "" : ",");
     }
-    printf("Total time: %lf sec, per time layer: %lf sec, w/out 0'th and 1'st steps: %lf sec\n",
-           total_time, total_time / (K+1), (total_time - first_two_steps_time) / (K > 1 ? K - 1 : 1));
+    if (json)
+        printf("]}\n");
+    else
+        printf("Total time: %lf sec, per time layer: %lf sec, w/out 0'th and 1'st steps: %lf sec\n",
+               total_time, total_time / (K+1), (total_time - first_two_steps_time) / (K > 1 ? K - 1 : 1));
 
     free(arrays[1]);
     free(arrays[0]);
