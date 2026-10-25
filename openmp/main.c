@@ -36,7 +36,9 @@ __attribute__((always_inline))
 inline data_t reference(data_t Lx, data_t Ly, data_t Lz,
                         data_t x, data_t y, data_t z, data_t t) {
     data_t pi = (data_t)M_PI;
-    data_t at = pi * SQRT((data_t)C(4.0) / Lx + (data_t)C(4.0) / Ly + (data_t)C(1.0) / Lz);
+    data_t at = pi * SQRT((data_t)C(4.0) / (Lx*Lx) +
+                          (data_t)C(4.0) / (Ly*Ly) +
+                          (data_t)C(1.0) / (Lz*Lz));
     return -SIN(C(2.0)*pi*x / Lx) * // sin(x + 3pi) == -sin(x)
             SIN(C(2.0)*pi*y / Ly) * // sin(x + 2pi) ==  sin(x)
             SIN(pi*z / Lz) *
