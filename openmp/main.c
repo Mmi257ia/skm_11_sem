@@ -92,6 +92,7 @@ ELT((arr), (n), (x), (y), (zp)), ELT((arr), (n), (x), (y), (zn))
 
 // Compute the second or latter time layer
 void compute_generic_layer(data_t tau, data_t h, size_t N, data_t *next, data_t *cur, data_t *prev) {
+    #pragma omp parallel for
     for (size_t i = 1; i <= N; ++i) {
         for (size_t j = 1; j <= N; ++j) {
             for (size_t k = 0; k <= N; ++k) {
@@ -115,6 +116,7 @@ void compute_generic_layer(data_t tau, data_t h, size_t N, data_t *next, data_t 
 
 // Compute the first time layer. Huge copy&paste from compute_generic_layer()
 void compute_layer_t_1(data_t tau, data_t h, size_t N, data_t *t_1, data_t *t_0) {
+    #pragma omp parallel for
     for (size_t i = 1; i <= N; ++i) {
         for (size_t j = 1; j <= N; ++j) {
             for (size_t k = 0; k <= N; ++k) {
@@ -137,6 +139,7 @@ void compute_layer_t_1(data_t tau, data_t h, size_t N, data_t *t_1, data_t *t_0)
 
 // Compute the zero'th time layer
 void compute_layer_t_0(data_t L, data_t h, size_t N, data_t *t_0) {
+    #pragma omp parallel for
     for (size_t i = 0; i <= N; ++i) {
         for (size_t j = 0; j <= N; ++j) {
             for (size_t k = 0; k <= N; ++k) {
