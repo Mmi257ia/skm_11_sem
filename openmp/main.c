@@ -205,9 +205,9 @@ data_t diff_with_ref(struct task_spec *task, data_t *computed, int k) {
 }
 
 
-int parse_argv(struct task_spec *task, int argc, char *argv[]) {
-    if (argc != 4) {
-        fprintf(stderr, "Usage: %s <N> <L> <tau>\n  L may be a float-point number or \"pi\"\n", argv[0]);
+int parse_argv(struct task_spec *task, int *K, int argc, char *argv[]) {
+    if (argc != 5) {
+        fprintf(stderr, "Usage: %s <N> <L> <tau> <K>\n  L may be a float-point number or \"pi\"\n", argv[0]);
         return 1;
     }
     task->N = atol(argv[1]);
@@ -216,15 +216,16 @@ int parse_argv(struct task_spec *task, int argc, char *argv[]) {
     else
         task->L = atof(argv[2]);
     task->tau = atof(argv[3]);
+    *K = atoi(argv[4]);
     return 0;
 }
 
 
 int main(int argc, char *argv[]) {
     struct task_spec task;
-    if (parse_argv(&task, argc, argv))
+    int K; // number of time steps (minus 1)
+    if (parse_argv(&task, &K, argc, argv))
         return 1;
-    int K = 50; // number of time steps (minus 1)
     // Since calculation of the i,j,k,(t+1) element uses only i,j,k from (t-1)'th layer,
     // we can just write the "next" layer (t+1) in place of "prev" (t-1).
     data_t *arrays[2];
