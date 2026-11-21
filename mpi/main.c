@@ -38,9 +38,14 @@ struct task_spec {
     ind_t begins[NDIMS], ends[NDIMS], lengths[NDIMS];  // bounds of process' area
 };
 
-static MPI_Comm cart_comm;
-static int pid, processes, dim_pid[NDIMS], dims[NDIMS];
-
+// Communication-related data
+struct comm_data {
+    MPI_Comm cart_comm;
+    int pid, processes;
+    int dim_pid[NDIMS], dims[NDIMS];
+    data_t *send_bufs[2*NDIMS], *recv_bufs[2*NDIMS];
+    int lengths[2*NDIMS];
+};
 
 // Do something only if pid == 0
 #define ONCE(a) do { if (pid == 0) {a;}; } while (0)
@@ -116,25 +121,17 @@ ELT((arr), (lengths), (x), (yp), (z)), ELT((arr), (lengths), (x), (yn), (z)),   
 ELT((arr), (lengths), (x), (y), (zp)), ELT((arr), (lengths), (x), (y), (zn))
 
 
-void send_recv_neighbors_data(struct task_spec *task, data_t *comm_bufs[4*NDIMS]) {
+void send_recv_neighbors_data(struct task_spec *task, struct comm_data *comm_data) {
     int neighbors_pids[2*NDIMS];
-    int lengths[2*NDIMS] = {
-        task->lengths[1] * task->lengths[2],
-        task->lengths[1] * task->lengths[2],
-        task->lengths[0] * task->lengths[2],
-        task->lengths[0] * task->lengths[2],
-        task->lengths[0] * task->lengths[1],
-        task->lengths[0] * task->lengths[1],
-    };
     for (int i = 0; i < NDIMS; ++i)
-        MPI_Cart_shift(cart_comm, i, 1, &neighbors_pids[2*i], &neighbors_pids[2*i + 1]);
+        MPI_Cart_shift(comm_data->cart_comm, i, 1, &neighbors_pids[2*i], &neighbors_pids[2*i + 1]);
 
 #ifndef ISENDRECV
     MPI_Request send_reqs[2*NDIMS], recv_reqs[2*NDIMS];
     for (int i = 0; i < 2*NDIMS; ++i) {
-        MPI_Isend(comm_bufs[i], lengths[i], MPI_DATA_T, neighbors_pids[i], i, cart_comm, &send_reqs[i]);
+        MPI_Isend(comm_data->send_bufs[i], comm_data->lengths[i], MPI_DATA_T, neighbors_pids[i], i, comm_data->cart_comm, &send_reqs[i]);
         int recv_tag = (i / 2) * 2 + (1 - i % 2); // 012345 -> 103254
-        MPI_Irecv(comm_bufs[2*NDIMS + i], lengths[i], MPI_DATA_T, neighbors_pids[i], recv_tag, cart_comm, &recv_reqs[i]);
+        MPI_Irecv(comm_data->recv_bufs[i], comm_data->lengths[i], MPI_DATA_T, neighbors_pids[i], recv_tag, comm_data->cart_comm, &recv_reqs[i]);
     }
     MPI_Waitall(2*NDIMS, send_reqs, MPI_STATUSES_IGNORE);
     MPI_Waitall(2*NDIMS, recv_reqs, MPI_STATUSES_IGNORE); // TODO optimize (move farther at least) (would be good for send_reqs too)
@@ -200,54 +197,54 @@ static inline void unpack_z_slice(struct task_spec *task, data_t *unpacked, data
     }
 }
 
-void pack_data_to_send(struct task_spec *task, data_t *buf, data_t *comm_bufs[4*NDIMS]) {
+void pack_data_to_send(struct task_spec *task, struct comm_data *comm_data, data_t *buf) {
     // Lower X interface: [0, :, :] (or [1, :, :] for 0th)
-    pack_x_slice(task, buf, comm_bufs[0], dim_pid[0] == 0 ? 1 : 0);
+    pack_x_slice(task, buf, comm_data->send_bufs[0], comm_data->dim_pid[0] == 0 ? 1 : 0);
     // Upper X interface: [N, :, :] (or [N-1, :, :] for last)
-    pack_x_slice(task, buf, comm_bufs[1], task->lengths[0] - (dim_pid[0] == dims[0] - 1 ? 2 : 1));
+    pack_x_slice(task, buf, comm_data->send_bufs[1], task->lengths[0] - (comm_data->dim_pid[0] == comm_data->dims[0] - 1 ? 2 : 1));
     // Lower Y interface: [:, 0, :] (or [:, 1, :] for 0th)
-    pack_y_slice(task, buf, comm_bufs[2], dim_pid[1] == 0 ? 1 : 0);
+    pack_y_slice(task, buf, comm_data->send_bufs[2], comm_data->dim_pid[1] == 0 ? 1 : 0);
     // Upper Y interface: [:, N, :] (or [:, N-1, :] for last)
-    pack_y_slice(task, buf, comm_bufs[3], task->lengths[1] - (dim_pid[1] == dims[1] - 1 ? 2 : 1));
+    pack_y_slice(task, buf, comm_data->send_bufs[3], task->lengths[1] - (comm_data->dim_pid[1] == comm_data->dims[1] - 1 ? 2 : 1));
     // Lower Z interface: [:, :, 0] (0th won't send)
-    if (dim_pid[2] != 0)
-        pack_z_slice(task, buf, comm_bufs[4], 0);
+    if (comm_data->dim_pid[2] != 0)
+        pack_z_slice(task, buf, comm_data->send_bufs[4], 0);
     // Upper Z interface: [:, :, N] (last won't send)
-    if (dim_pid[2] != dims[2] - 1)
-        pack_z_slice(task, buf, comm_bufs[5], task->lengths[2] - 1);
+    if (comm_data->dim_pid[2] != comm_data->dims[2] - 1)
+        pack_z_slice(task, buf, comm_data->send_bufs[5], task->lengths[2] - 1);
 }
 
-void unpack_data_from_recv(struct task_spec *task, data_t *buf, data_t *comm_bufs[4*NDIMS]) {
+void unpack_data_from_recv(struct task_spec *task, struct comm_data *comm_data, data_t *buf) {
     // Lower X halo: [-1, :, :]
-    unpack_x_slice(task, buf, comm_bufs[2*NDIMS + 0], -1);
+    unpack_x_slice(task, buf, comm_data->recv_bufs[0], -1);
     // Upper X halo: [N+1, :, :]
-    unpack_x_slice(task, buf, comm_bufs[2*NDIMS + 1], task->lengths[0]);
+    unpack_x_slice(task, buf, comm_data->recv_bufs[1], task->lengths[0]);
     // Lower Y halo: [:, -1, :]
-    unpack_y_slice(task, buf, comm_bufs[2*NDIMS + 2], -1);
+    unpack_y_slice(task, buf, comm_data->recv_bufs[2], -1);
     // Upper Y halo: [:, N+1, :]
-    unpack_y_slice(task, buf, comm_bufs[2*NDIMS + 3], task->lengths[1]);
+    unpack_y_slice(task, buf, comm_data->recv_bufs[3], task->lengths[1]);
     // Lower Z halo: [:, :, -1] (0th didn't recv)
-    if (dim_pid[2] != 0)
-        unpack_z_slice(task, buf, comm_bufs[2*NDIMS + 4], -1);
+    if (comm_data->dim_pid[2] != 0)
+        unpack_z_slice(task, buf, comm_data->recv_bufs[4], -1);
     // Upper Z halo: [:, :, N+1] (last didn't recv)
-    if (dim_pid[2] != dims[2] - 1)
-        unpack_z_slice(task, buf, comm_bufs[2*NDIMS + 5], task->lengths[2]);
+    if (comm_data->dim_pid[2] != comm_data->dims[2] - 1)
+        unpack_z_slice(task, buf, comm_data->recv_bufs[5], task->lengths[2]);
 }
 
-void do_communication(struct task_spec *task, data_t *buf, data_t *comm_bufs[4*NDIMS]) {
-    pack_data_to_send(task, buf, comm_bufs);
-    send_recv_neighbors_data(task, comm_bufs);
-    unpack_data_from_recv(task, buf, comm_bufs);
+void do_communication(struct task_spec *task, struct comm_data *comm_data, data_t *buf) {
+    pack_data_to_send(task, comm_data, buf);
+    send_recv_neighbors_data(task, comm_data);
+    unpack_data_from_recv(task, comm_data, buf);
 }
 
 
 // Compute the second or latter time layer
-void compute_generic_layer(struct task_spec *task, data_t *next, data_t *cur, data_t *prev, data_t *comm_bufs[4*NDIMS]) {
+void compute_generic_layer(struct task_spec *task, struct comm_data *comm_data, data_t *next, data_t *cur, data_t *prev) {
     ind_t N = task->N;
     data_t tau = task->tau, L = task->L, h = L / N;
     ind_t *begins = task->begins, *lengths = task->lengths;
 
-    do_communication(task, cur, comm_bufs);
+    do_communication(task, comm_data, cur);
 
     // #pragma omp parallel for
     for (ind_t i = 0; i < lengths[0]; ++i) {
@@ -267,12 +264,12 @@ void compute_generic_layer(struct task_spec *task, data_t *next, data_t *cur, da
 }
 
 // Compute the first time layer. Huge copy&paste from compute_generic_layer()
-void compute_layer_t_1(struct task_spec *task, data_t *t_1, data_t *t_0, data_t *comm_bufs[4*NDIMS]) {
+void compute_layer_t_1(struct task_spec *task, struct comm_data *comm_data, data_t *t_1, data_t *t_0) {
     ind_t N = task->N;
     data_t tau = task->tau, L = task->L, h = L / N;
     ind_t *begins = task->begins, *lengths = task->lengths;
 
-    do_communication(task, t_0, comm_bufs);
+    do_communication(task, comm_data, t_0);
 
     // #pragma omp parallel for
     for (ind_t i = 0; i < lengths[0]; ++i) {
@@ -310,14 +307,14 @@ void compute_layer_t_0(struct task_spec *task, data_t *t_0) {
 }
 
 // Compute the k'th time layer. Assuming Lx == Ly == Lz == L
-void compute_layer(struct task_spec *task, int n, data_t *next, data_t *cur, data_t *prev, data_t *comm_bufs[4*NDIMS]) {
+void compute_layer(struct task_spec *task, struct comm_data *comm_data, int n, data_t *next, data_t *cur, data_t *prev) {
     if (n == 0)
         compute_layer_t_0(task, next);
     else if (n == 1)
-        compute_layer_t_1(task, next, cur, comm_bufs);
+        compute_layer_t_1(task, comm_data, next, cur);
     else
-        compute_generic_layer(task, next, cur, prev, comm_bufs);
-    MPI_Barrier(cart_comm);
+        compute_generic_layer(task, comm_data, next, cur, prev);
+    MPI_Barrier(comm_data->cart_comm);
 }
 
 
@@ -327,7 +324,7 @@ struct diff_data_t {
 };
 
 // Compute the difference between a step's results and reference
-struct diff_data_t diff_with_ref(struct task_spec *task, data_t *computed, int n) {
+struct diff_data_t diff_with_ref(struct task_spec *task, struct comm_data *comm_data, data_t *computed, int n) {
     ind_t N = task->N;
     ind_t *begins = task->begins, *lengths = task->lengths;
     data_t L = task->L, tau = task->tau, h = L / N;
@@ -351,15 +348,15 @@ struct diff_data_t diff_with_ref(struct task_spec *task, data_t *computed, int n
             }
         }
     }
-    MPI_Allreduce(MPI_IN_PLACE, &max, 1, MPI_DATA_T, MPI_MAX, cart_comm);
-    MPI_Allreduce(MPI_IN_PLACE, &sum, 1, MPI_DATA_T, MPI_SUM, cart_comm);
+    MPI_Allreduce(MPI_IN_PLACE, &max, 1, MPI_DATA_T, MPI_MAX, comm_data->cart_comm);
+    MPI_Allreduce(MPI_IN_PLACE, &sum, 1, MPI_DATA_T, MPI_SUM, comm_data->cart_comm);
     res.max = max;
     res.mean = sum / ((N+1)*(N+1)*(N+1));
     return res;
 }
 
 
-int parse_argv(struct task_spec *task, int *K, bool *json, int argc, char *argv[]) {
+int parse_argv(struct task_spec *task, int *K, bool *json, int argc, char *argv[], int pid) {
     if (argc != 5 && argc != 6) {
         ONCE(fprintf(stderr, "Usage: %s <N> <L> <tau> <K> [json]\n  L may be a float-point number or \"pi\"\n", argv[0]));
         return 1;
@@ -375,9 +372,9 @@ int parse_argv(struct task_spec *task, int *K, bool *json, int argc, char *argv[
     return 0;
 }
 
-
 int main(int argc, char *argv[]) {
     MPI_Init(&argc, &argv);
+    int pid, processes;
     // is needed since parse_argv() uses ONCE which uses pid
     MPI_Comm_rank(MPI_COMM_WORLD, &pid);
     MPI_Comm_size(MPI_COMM_WORLD, &processes);
@@ -385,20 +382,24 @@ int main(int argc, char *argv[]) {
     struct task_spec task;
     int K; // number of time steps (minus 1)
     bool json;
-    if (parse_argv(&task, &K, &json, argc, argv)) {
+    if (parse_argv(&task, &K, &json, argc, argv, pid)) {
         MPI_Finalize();
         return 1;
     }
 
-    MPI_Dims_create(processes, NDIMS, dims);
+    struct comm_data comm_data;
+    for (int i = 0; i < NDIMS; ++i)
+        comm_data.dims[i] = 0;
+    MPI_Dims_create(processes, NDIMS, comm_data.dims);
     int periods[NDIMS] = {true, true, false};
-    MPI_Cart_create(MPI_COMM_WORLD, NDIMS, dims, periods, true, &cart_comm);
-    MPI_Comm_size(cart_comm, &processes);
-    MPI_Comm_rank(cart_comm, &pid);
-    MPI_Cart_coords(cart_comm, pid, NDIMS, dim_pid);
+    MPI_Cart_create(MPI_COMM_WORLD, NDIMS, comm_data.dims, periods, true, &comm_data.cart_comm);
+    MPI_Comm_size(comm_data.cart_comm, &comm_data.processes);
+    MPI_Comm_rank(comm_data.cart_comm, &comm_data.pid);
+    pid = comm_data.pid;
+    MPI_Cart_coords(comm_data.cart_comm, comm_data.pid, NDIMS, comm_data.dim_pid);
     for (int i = 0; i < NDIMS; ++i) {
-        task.begins[i] = round(((float)(task.N + 1) / (dims[i])) * dim_pid[i]);
-        task.ends[i] = round(((float)(task.N + 1) / (dims[i])) * (dim_pid[i] + 1));
+        task.begins[i] = round(((float)(task.N + 1) / (comm_data.dims[i])) * comm_data.dim_pid[i]);
+        task.ends[i] = round(((float)(task.N + 1) / (comm_data.dims[i])) * (comm_data.dim_pid[i] + 1));
         task.lengths[i] = task.ends[i] - task.begins[i];
     }
 
@@ -407,14 +408,17 @@ int main(int argc, char *argv[]) {
     data_t *arrays[2];
     arrays[0] = malloc((task.lengths[0]+2) * (task.lengths[1]+2) * (task.lengths[2]+2) * sizeof(data_t));
     arrays[1] = malloc((task.lengths[0]+2) * (task.lengths[1]+2) * (task.lengths[2]+2) * sizeof(data_t));
-    data_t *comm_bufs[4*NDIMS];
-    for (int i = 0; i < 2; ++i) {
-        comm_bufs[2*NDIMS*i + 0] = malloc(task.lengths[1] * task.lengths[2] * sizeof(data_t));
-        comm_bufs[2*NDIMS*i + 1] = malloc(task.lengths[1] * task.lengths[2] * sizeof(data_t));
-        comm_bufs[2*NDIMS*i + 2] = malloc(task.lengths[0] * task.lengths[2] * sizeof(data_t));
-        comm_bufs[2*NDIMS*i + 3] = malloc(task.lengths[0] * task.lengths[2] * sizeof(data_t));
-        comm_bufs[2*NDIMS*i + 4] = malloc(task.lengths[0] * task.lengths[1] * sizeof(data_t));
-        comm_bufs[2*NDIMS*i + 5] = malloc(task.lengths[0] * task.lengths[1] * sizeof(data_t));
+    for (int i = 0; i < NDIMS; ++i) {
+        ind_t length = 1;
+        for (int j = 0; j < NDIMS; ++j) {
+            if (j != i)
+                length *= task.lengths[j];
+        }
+        comm_data.lengths[2*i] = comm_data.lengths[2*i + 1] = length;
+        comm_data.send_bufs[2*i + 0] = malloc(length * sizeof(data_t));
+        comm_data.send_bufs[2*i + 1] = malloc(length * sizeof(data_t));
+        comm_data.recv_bufs[2*i + 0] = malloc(length * sizeof(data_t));
+        comm_data.recv_bufs[2*i + 1] = malloc(length * sizeof(data_t));
     }
 
     if (json)
@@ -424,9 +428,9 @@ int main(int argc, char *argv[]) {
     for (int n = 0; n <= K; ++n) {
         int next_prev_ind = n % 2;
         double layer_start = omp_get_wtime();
-        compute_layer(&task, n, arrays[next_prev_ind], arrays[1 - next_prev_ind], arrays[next_prev_ind], comm_bufs);
+        compute_layer(&task, &comm_data, n, arrays[next_prev_ind], arrays[1 - next_prev_ind], arrays[next_prev_ind]);
         double layer_time = omp_get_wtime() - layer_start;
-        struct diff_data_t diff = diff_with_ref(&task, arrays[next_prev_ind], n);
+        struct diff_data_t diff = diff_with_ref(&task, &comm_data, arrays[next_prev_ind], n);
         if (!json) {
             if (n < 2)
                 first_two_steps_time += layer_time;
@@ -441,8 +445,10 @@ int main(int argc, char *argv[]) {
         ONCE(printf("Total time: %lf sec, per time layer: %lf sec, w/out 0'th and 1'st steps: %lf sec\n",
                     total_time, total_time / (K+1), (total_time - first_two_steps_time) / (K > 1 ? K - 1 : 1)));
 
-    for (int i = 0; i < 4*NDIMS; ++i)
-        free(comm_bufs[i]);
+    for (int i = 0; i < 2*NDIMS; ++i) {
+        free(comm_data.send_bufs[i]);
+        free(comm_data.recv_bufs[i]);
+    }
     free(arrays[1]);
     free(arrays[0]);
 
