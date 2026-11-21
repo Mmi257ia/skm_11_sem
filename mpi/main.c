@@ -40,15 +40,15 @@ struct task_spec {
 
 // Communication-related data
 struct comm_data {
-    MPI_Comm cart_comm;
+    MPI_Comm cart_comm;                 // Communicator with cartesian mapping
     int pid, processes;
-    int dim_pid[NDIMS], dims[NDIMS];
+    int dim_pid[NDIMS], dims[NDIMS];    // Coordinates within cart_comm and its dimensions
     data_t *send_bufs[2*NDIMS], *recv_bufs[2*NDIMS];
-    int lengths[2*NDIMS];
+    int lengths[2*NDIMS];               // ...of send_bufs and recv_bufs
     MPI_Request send_reqs[2*NDIMS], recv_reqs[2*NDIMS];
 };
 
-// Do something only if pid == 0
+// Do something only if pid == 0 (a variable named `pid` must be visible)
 #define ONCE(a) do { if (pid == 0) {a;}; } while (0)
 
 
@@ -102,12 +102,12 @@ static inline data_t t1_formula(data_t tau, data_t h, data_t nijk,
 
     So in X and Y both [0] and [N] use [N-1] and [1] as neighbors.
 
-    Exchanges in the beginning; ordinary neighbors exchange border halos;
+    MPI exchanges in the beginning; ordinary neighbors exchange border halos;
     for X and Y, 0th sends to last its [1], last sends its [N-1] to 0th
     Then all received data is packed into the working array.
     X extent: (ends[0] - begins[0]) + 2 elems; 0th sets received [N-1] as [-1]; last sets received [0] as [last].
     Y extent: (ends[1] - begins[1]) + 2 elems; all the same as for X
-    Z extent: (ends[2] - begins[2]) elems; just send halos, no pediods
+    Z extent: (ends[2] - begins[2]) + 2 elems; just send halos, no pediods
 */
 #define OFFSET(x, y, z, stride_y, stride_z) ((z) + (y)*(stride_z) + (x)*(stride_z)*(stride_y))
 // Element by "real" array indices
@@ -124,6 +124,7 @@ ELT((arr), (lengths), (x), (y), (zp)), ELT((arr), (lengths), (x), (y), (zn))
 GENERIC_NEIGHBORS((arr), (lengths), (x), (y), (z), (x)-1, (y)-1, (z)-1, (x)+1, (y)+1, (z)+1)
 
 
+// Send/receive all the data to/from neighbors
 void send_recv_neighbors_data(struct task_spec *task, struct comm_data *comm_data) {
     int neighbors_pids[2*NDIMS];
     for (int i = 0; i < NDIMS; ++i)
@@ -138,21 +139,26 @@ void send_recv_neighbors_data(struct task_spec *task, struct comm_data *comm_dat
                   neighbors_pids[i], recv_tag, comm_data->cart_comm, &comm_data->recv_reqs[i]);
     }
     MPI_Waitall(2*NDIMS, comm_data->send_reqs, MPI_STATUSES_IGNORE);
-    MPI_Waitall(2*NDIMS, comm_data->recv_reqs, MPI_STATUSES_IGNORE); // TODO optimize (move farther at least) (would be good for send_reqs too)
+    MPI_Waitall(2*NDIMS, comm_data->recv_reqs, MPI_STATUSES_IGNORE);
 #else
-    MPI_Request reqs[2*NDIMS];
+    // Possible implementation with Isendrecv
     for (int i = 0; i < 2*NDIMS; ++i) {
         int recv_tag = (i / 2)*2 + (1 - i % 2);
 #ifdef REPLACE
-        // MPI_Isendrecv_replace(comm_bufs[i], lengths[i], MPI_DATA_T, neighbors_pids[i], i, neighbors_pids[i], recv_tag, cart_comm, &reqs[i]);
+        // This also needs work with aliasing recv_bufs with send_bufs
+        MPI_Isendrecv_replace(comm_data->send_bufs[i], comm_data->lengths[i], MPI_DATA_T,
+                              neighbors_pids[i], i, neighbors_pids[i], recv_tag, comm_data->cart_comm, &comm_data->send_reqs[i]);
 #else
-        MPI_Isendrecv(comm_bufs[i], lengths[i], MPI_DATA_T, neighbors_pids[i], i, comm_bufs[2*NDIMS + i], lengths[i], MPI_DATA_T, neighbors_pids[recv_tag], recv_tag, cart_comm, &reqs[i]);
+        MPI_Isendrecv(comm_data->send_bufs[i], comm_data->lengths[i], MPI_DATA_T, neighbors_pids[i], i,
+                      comm_data->recv_bufs[i], comm_data->lengths[i], MPI_DATA_T, neighbors_pids[recv_tag], recv_tag,
+                      comm_data->cart_comm, &comm_data->send_reqs[i]);
 #endif
     }
-    MPI_Waitall(2*NDIMS, reqs, MPI_STATUSES_IGNORE);
+    MPI_Waitall(2*NDIMS, comm_data->send_reqs, MPI_STATUSES_IGNORE);
 #endif
 }
 
+// Pack a slice along X axis into a contiguous array
 static inline void pack_x_slice(struct task_spec *task, data_t *unpacked, data_t *packed, ind_t x) {
     for (ind_t j = 0; j < task->lengths[1]; ++j) {
         for (ind_t k = 0; k < task->lengths[2]; ++k) {
@@ -161,6 +167,7 @@ static inline void pack_x_slice(struct task_spec *task, data_t *unpacked, data_t
     }
 }
 
+// Pack a slice along Y axis into a contiguous array
 static inline void pack_y_slice(struct task_spec *task, data_t *unpacked, data_t *packed, ind_t y) {
     for (ind_t i = 0; i < task->lengths[0]; ++i) {
         for (ind_t k = 0; k < task->lengths[2]; ++k) {
@@ -169,6 +176,7 @@ static inline void pack_y_slice(struct task_spec *task, data_t *unpacked, data_t
     }
 }
 
+// Pack a slice along Z axis into a contiguous array
 static inline void pack_z_slice(struct task_spec *task, data_t *unpacked, data_t *packed, ind_t z) {
     for (ind_t i = 0; i < task->lengths[0]; ++i) {
         for (ind_t j = 0; j < task->lengths[1]; ++j) {
@@ -177,6 +185,7 @@ static inline void pack_z_slice(struct task_spec *task, data_t *unpacked, data_t
     }
 }
 
+// Unpack a slice along X axis from a contiguous array
 static inline void unpack_x_slice(struct task_spec *task, data_t *unpacked, data_t *packed, ind_t x) {
     for (ind_t j = 0; j < task->lengths[1]; ++j) {
         for (ind_t k = 0; k < task->lengths[2]; ++k) {
@@ -185,6 +194,7 @@ static inline void unpack_x_slice(struct task_spec *task, data_t *unpacked, data
     }
 }
 
+// Unpack a slice along Y axis from a contiguous array
 static inline void unpack_y_slice(struct task_spec *task, data_t *unpacked, data_t *packed, ind_t y) {
     for (ind_t i = 0; i < task->lengths[0]; ++i) {
         for (ind_t k = 0; k < task->lengths[2]; ++k) {
@@ -193,6 +203,7 @@ static inline void unpack_y_slice(struct task_spec *task, data_t *unpacked, data
     }
 }
 
+// Unpack a slice along Z axis from a contiguous array
 static inline void unpack_z_slice(struct task_spec *task, data_t *unpacked, data_t *packed, ind_t z) {
     for (ind_t i = 0; i < task->lengths[0]; ++i) {
         for (ind_t j = 0; j < task->lengths[1]; ++j) {
@@ -201,6 +212,7 @@ static inline void unpack_z_slice(struct task_spec *task, data_t *unpacked, data
     }
 }
 
+// Pack all the interface slices to contiguous arrays, ready to be sent
 void pack_data_to_send(struct task_spec *task, struct comm_data *comm_data, data_t *buf) {
     // Lower X interface: [0, :, :] (or [1, :, :] for 0th)
     pack_x_slice(task, buf, comm_data->send_bufs[0], comm_data->dim_pid[0] == 0 ? 1 : 0);
@@ -218,6 +230,7 @@ void pack_data_to_send(struct task_spec *task, struct comm_data *comm_data, data
         pack_z_slice(task, buf, comm_data->send_bufs[5], task->lengths[2] - 1);
 }
 
+// Unpack all the received halo slices from contiguous arrays
 void unpack_data_from_recv(struct task_spec *task, struct comm_data *comm_data, data_t *buf) {
     // Lower X halo: [-1, :, :]
     unpack_x_slice(task, buf, comm_data->recv_bufs[0], -1);
@@ -235,6 +248,7 @@ void unpack_data_from_recv(struct task_spec *task, struct comm_data *comm_data, 
         unpack_z_slice(task, buf, comm_data->recv_bufs[5], task->lengths[2]);
 }
 
+// Perform all the communication between neighbors
 void do_communication(struct task_spec *task, struct comm_data *comm_data, data_t *buf) {
     pack_data_to_send(task, comm_data, buf);
     send_recv_neighbors_data(task, comm_data);
@@ -379,7 +393,7 @@ int parse_argv(struct task_spec *task, int *K, bool *json, int argc, char *argv[
 int main(int argc, char *argv[]) {
     MPI_Init(&argc, &argv);
     int pid, processes;
-    // is needed since parse_argv() uses ONCE which uses pid
+    // is needed since parse_argv() uses ONCE macro which uses pid
     MPI_Comm_rank(MPI_COMM_WORLD, &pid);
     MPI_Comm_size(MPI_COMM_WORLD, &processes);
 
@@ -391,6 +405,7 @@ int main(int argc, char *argv[]) {
         return 1;
     }
 
+    // Prepare the communication-related data
     struct comm_data comm_data;
     for (int i = 0; i < NDIMS; ++i)
         comm_data.dims[i] = 0;
@@ -406,12 +421,6 @@ int main(int argc, char *argv[]) {
         task.ends[i] = round(((float)(task.N + 1) / (comm_data.dims[i])) * (comm_data.dim_pid[i] + 1));
         task.lengths[i] = task.ends[i] - task.begins[i];
     }
-
-    // Since calculation of the i,j,k,(t+1) element uses only i,j,k from (t-1)'th layer,
-    // we can just write the "next" layer (t+1) in place of "prev" (t-1).
-    data_t *arrays[2];
-    arrays[0] = malloc((task.lengths[0]+2) * (task.lengths[1]+2) * (task.lengths[2]+2) * sizeof(data_t));
-    arrays[1] = malloc((task.lengths[0]+2) * (task.lengths[1]+2) * (task.lengths[2]+2) * sizeof(data_t));
     for (int i = 0; i < NDIMS; ++i) {
         ind_t length = 1;
         for (int j = 0; j < NDIMS; ++j) {
@@ -424,6 +433,12 @@ int main(int argc, char *argv[]) {
         comm_data.recv_bufs[2*i + 0] = malloc(length * sizeof(data_t));
         comm_data.recv_bufs[2*i + 1] = malloc(length * sizeof(data_t));
     }
+
+    // Since calculation of the i,j,k,(t+1) element uses only i,j,k from (t-1)'th layer,
+    // we can just write the "next" layer (t+1) in place of "prev" (t-1).
+    data_t *arrays[2];
+    arrays[0] = malloc((task.lengths[0]+2) * (task.lengths[1]+2) * (task.lengths[2]+2) * sizeof(data_t));
+    arrays[1] = malloc((task.lengths[0]+2) * (task.lengths[1]+2) * (task.lengths[2]+2) * sizeof(data_t));
 
     if (json)
         ONCE(printf("{\"threads\": %d, \"N\": %lu, \"L\": %lf, \"tau\": %lf, \"measurements\": [\n",
@@ -449,12 +464,13 @@ int main(int argc, char *argv[]) {
         ONCE(printf("Total time: %lf sec, per time layer: %lf sec, w/out 0'th and 1'st steps: %lf sec\n",
                     total_time, total_time / (K+1), (total_time - first_two_steps_time) / (K > 1 ? K - 1 : 1)));
 
+    free(arrays[1]);
+    free(arrays[0]);
+
     for (int i = 0; i < 2*NDIMS; ++i) {
         free(comm_data.send_bufs[i]);
         free(comm_data.recv_bufs[i]);
     }
-    free(arrays[1]);
-    free(arrays[0]);
 
     MPI_Finalize();
     return 0;
