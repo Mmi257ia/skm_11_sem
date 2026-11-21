@@ -441,8 +441,8 @@ int main(int argc, char *argv[]) {
     arrays[1] = malloc((task.lengths[0]+2) * (task.lengths[1]+2) * (task.lengths[2]+2) * sizeof(data_t));
 
     if (json)
-        ONCE(printf("{\"threads\": %d, \"N\": %lu, \"L\": %lf, \"tau\": %lf, \"measurements\": [\n",
-                    omp_get_max_threads(), task.N, task.L, task.tau));
+        ONCE(printf("{\"processes\": %d, \"N\": %lu, \"L\": %lf, \"tau\": %lf, \"measurements\": [\n",
+                    processes, task.N, task.L, task.tau));
     double total_time = 0.0, first_two_steps_time = 0.0;
     for (int n = 0; n <= K; ++n) {
         int next_prev_ind = n % 2;
