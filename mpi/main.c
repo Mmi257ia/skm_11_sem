@@ -45,6 +45,7 @@ struct comm_data {
     int dim_pid[NDIMS], dims[NDIMS];
     data_t *send_bufs[2*NDIMS], *recv_bufs[2*NDIMS];
     int lengths[2*NDIMS];
+    MPI_Request send_reqs[2*NDIMS], recv_reqs[2*NDIMS];
 };
 
 // Do something only if pid == 0
@@ -129,14 +130,15 @@ void send_recv_neighbors_data(struct task_spec *task, struct comm_data *comm_dat
         MPI_Cart_shift(comm_data->cart_comm, i, 1, &neighbors_pids[2*i], &neighbors_pids[2*i + 1]);
 
 #ifndef ISENDRECV
-    MPI_Request send_reqs[2*NDIMS], recv_reqs[2*NDIMS];
     for (int i = 0; i < 2*NDIMS; ++i) {
-        MPI_Isend(comm_data->send_bufs[i], comm_data->lengths[i], MPI_DATA_T, neighbors_pids[i], i, comm_data->cart_comm, &send_reqs[i]);
+        MPI_Isend(comm_data->send_bufs[i], comm_data->lengths[i], MPI_DATA_T,
+                  neighbors_pids[i], i, comm_data->cart_comm, &comm_data->send_reqs[i]);
         int recv_tag = (i / 2) * 2 + (1 - i % 2); // 012345 -> 103254
-        MPI_Irecv(comm_data->recv_bufs[i], comm_data->lengths[i], MPI_DATA_T, neighbors_pids[i], recv_tag, comm_data->cart_comm, &recv_reqs[i]);
+        MPI_Irecv(comm_data->recv_bufs[i], comm_data->lengths[i], MPI_DATA_T,
+                  neighbors_pids[i], recv_tag, comm_data->cart_comm, &comm_data->recv_reqs[i]);
     }
-    MPI_Waitall(2*NDIMS, send_reqs, MPI_STATUSES_IGNORE);
-    MPI_Waitall(2*NDIMS, recv_reqs, MPI_STATUSES_IGNORE); // TODO optimize (move farther at least) (would be good for send_reqs too)
+    MPI_Waitall(2*NDIMS, comm_data->send_reqs, MPI_STATUSES_IGNORE);
+    MPI_Waitall(2*NDIMS, comm_data->recv_reqs, MPI_STATUSES_IGNORE); // TODO optimize (move farther at least) (would be good for send_reqs too)
 #else
     MPI_Request reqs[2*NDIMS];
     for (int i = 0; i < 2*NDIMS; ++i) {
