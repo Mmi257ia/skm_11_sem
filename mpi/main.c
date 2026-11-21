@@ -119,6 +119,8 @@ static inline data_t t1_formula(data_t tau, data_t h, data_t nijk,
 ELT((arr), (lengths), (xp), (y), (z)), ELT((arr), (lengths), (xn), (y), (z)),   \
 ELT((arr), (lengths), (x), (yp), (z)), ELT((arr), (lengths), (x), (yn), (z)),   \
 ELT((arr), (lengths), (x), (y), (zp)), ELT((arr), (lengths), (x), (y), (zn))
+#define NEIGHBORS(arr, lengths, x, y, z) \
+GENERIC_NEIGHBORS((arr), (lengths), (x), (y), (z), (x)-1, (y)-1, (z)-1, (x)+1, (y)+1, (z)+1)
 
 
 void send_recv_neighbors_data(struct task_spec *task, struct comm_data *comm_data) {
@@ -254,7 +256,7 @@ void compute_generic_layer(struct task_spec *task, struct comm_data *comm_data, 
                 data_t value = (k_coord == 0 || k_coord == N) ? C(0.0) :
                     the_formula(
                         tau, h, ELT(cur, lengths, i, j, k),
-                        GENERIC_NEIGHBORS(cur, lengths, i, j, k, i-1, j-1, k-1, i+1, j+1, k+1),
+                        NEIGHBORS(cur, lengths, i, j, k),
                         ELT(prev, lengths, i, j, k)
                     );
                 ELT(next, lengths, i, j, k) = value;
@@ -279,7 +281,7 @@ void compute_layer_t_1(struct task_spec *task, struct comm_data *comm_data, data
                 data_t value = (k_coord == 0 || k_coord == N) ? C(0.0) :
                     t1_formula(
                         tau, h, ELT(t_0, lengths, i, j, k),
-                        GENERIC_NEIGHBORS(t_0, lengths, i, j, k, i-1, j-1, k-1, i+1, j+1, k+1)
+                        NEIGHBORS(t_0, lengths, i, j, k)
                     );
                 ELT(t_1, lengths, i, j, k) = value;
             }
