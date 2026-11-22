@@ -472,6 +472,7 @@ int main(int argc, char *argv[]) {
         free(comm_data.recv_bufs[i]);
     }
 
+    MPI_Comm_free(&comm_data.cart_comm);
     MPI_Finalize();
     return 0;
 }
