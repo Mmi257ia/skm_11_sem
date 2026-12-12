@@ -1,0 +1,269 @@
+#include <stdlib.h>
+#include <stdio.h>
+
+#include <thrust/device_ptr.h>
+#include <thrust/extrema.h>
+
+#include "main.h"
+
+// Compute a point of the reference (analytical) function
+__attribute__((always_inline, const))
+__device__ static inline data_t reference(data_t Lx, data_t Ly, data_t Lz,
+                                          data_t x, data_t y, data_t z, data_t t) {
+    data_t pi = (data_t)M_PI;
+    data_t at = pi * SQRT(C(4.0) / (Lx*Lx) + C(4.0) / (Ly*Ly) + C(1.0) / (Lz*Lz));
+    return -SIN(C(2.0)*pi*x / Lx) * // sin(x + 3pi) == -sin(x)
+            SIN(C(2.0)*pi*y / Ly) * // sin(x + 2pi) ==  sin(x)
+            SIN(pi*z / Lz) *
+           -COS(at*t);              // cos(x + pi)  == -cos(x)
+}
+
+// Parameters' notation below corresponds to elements' indices,
+// with suffixes "p" and "n" stand for "-1" and "+1" respectively
+
+// Laplace operator approximation multiplied by h^2
+__attribute__((always_inline, const))
+__device__ static inline data_t laplacian(data_t nijk,
+                               data_t nipjk, data_t ninjk,
+                               data_t nijpk, data_t nijnk,
+                               data_t nijkp, data_t nijkn) {
+    return nipjk + ninjk + nijpk + nijnk + nijkp + nijkn - C(6.0) * nijk;
+}
+
+// The approximation formula
+__attribute__((always_inline, const))
+__device__ inline static data_t the_formula(data_t tau, data_t h, data_t nijk,
+                                 data_t nipjk, data_t ninjk, data_t nijpk,
+                                 data_t nijnk, data_t nijkp, data_t nijkn, data_t npijk) {
+    return nijk + nijk - npijk + (tau / h)*(tau / h) *
+           laplacian(nijk, nipjk, ninjk, nijpk, nijnk, nijkp, nijkn);
+}
+
+// The approximation formula for the first time step
+__attribute__((always_inline, const))
+__device__ static inline data_t t1_formula(data_t tau, data_t h, data_t nijk,
+                                data_t nipjk, data_t ninjk, data_t nijpk,
+                                data_t nijnk, data_t nijkp, data_t nijkn) {
+    return nijk + (tau / h)*(tau / h)/C(2.0) *
+        laplacian(nijk, nipjk, ninjk, nijpk, nijnk, nijkp, nijkn);
+}
+
+
+// Element by padded indices and strides
+#define CU_ELT(arr, lengths, xx, yy, zz) (arr)[OFFSET((xx)+1, (yy)+1, (zz)+1, (lengths).y+2, (lengths).z+2)]
+// To reduce the amount of copy&paste
+#define GENERIC_NEIGHBORS(arr, lengths, x, y, z, xp, yp, zp, xn, yn, zn)        \
+CU_ELT((arr), (lengths), (xp), (y), (z)), CU_ELT((arr), (lengths), (xn), (y), (z)),   \
+CU_ELT((arr), (lengths), (x), (yp), (z)), CU_ELT((arr), (lengths), (x), (yn), (z)),   \
+CU_ELT((arr), (lengths), (x), (y), (zp)), CU_ELT((arr), (lengths), (x), (y), (zn))
+#define NEIGHBORS(arr, lengths, x, y, z) \
+GENERIC_NEIGHBORS((arr), (lengths), (x), (y), (z), (x)-1, (y)-1, (z)-1, (x)+1, (y)+1, (z)+1)
+
+
+// CUDA secure call
+#define CSC(call)  									                \
+do {											                    \
+	cudaError_t __res = call;							            \
+	if (__res != cudaSuccess) {							            \
+		fprintf(stderr, "ERROR in %s:%d. Message: %s\n",			\
+				__FILE__, __LINE__, cudaGetErrorString(__res));		\
+		exit(0);								                    \
+	}										                        \
+} while (0)
+
+
+__global__ void compute_generic_layer_kernel(data_t L, data_t tau, data_t h, ind_t N,
+                                             long3 begins, long3 lengths, data_t *cur, data_t *prev_next) {
+    int i = blockDim.x * blockIdx.x + threadIdx.x, i_stride = gridDim.x * blockDim.x;
+    int j = blockDim.y * blockIdx.y + threadIdx.y, j_stride = gridDim.y * blockDim.y;
+    int k = blockDim.z * blockIdx.z + threadIdx.z, k_stride = gridDim.z * blockDim.z;
+    while (i < lengths.x) {
+        while (j < lengths.y) {
+            while (k < lengths.z) {
+                ind_t k_coord = begins.z + k;
+                data_t value = (k_coord == 0 || k_coord == N) ? C(0.0) :
+                    the_formula(
+                        tau, h, CU_ELT(cur, lengths, i, j, k),
+                        NEIGHBORS(cur, lengths, i, j, k),
+                        CU_ELT(prev_next, lengths, i, j, k)
+                    );
+                CU_ELT(prev_next, lengths, i, j, k) = value;
+                k += k_stride;
+            }
+            j += j_stride;
+        }
+        i += i_stride;
+    }
+}
+
+__global__ void compute_layer_t_1_kernel(data_t L, data_t tau, data_t h, ind_t N,
+                                         long3 begins, long3 lengths, data_t *t_1, data_t *t_0) {
+    int i = blockDim.x * blockIdx.x + threadIdx.x, i_stride = gridDim.x * blockDim.x;
+    int j = blockDim.y * blockIdx.y + threadIdx.y, j_stride = gridDim.y * blockDim.y;
+    int k = blockDim.z * blockIdx.z + threadIdx.z, k_stride = gridDim.z * blockDim.z;
+    while (i < lengths.x) {
+        while (j < lengths.y) {
+            while (k < lengths.z) {
+                ind_t k_coord = begins.z + k;
+                data_t value = (k_coord == 0 || k_coord == N) ? C(0.0) :
+                    t1_formula(
+                        tau, h, CU_ELT(t_0, lengths, i, j, k),
+                        NEIGHBORS(t_0, lengths, i, j, k)
+                    );
+                CU_ELT(t_1, lengths, i, j, k) = value;
+                k += k_stride;
+            }
+            j += j_stride;
+        }
+        i += i_stride;
+    }
+}
+
+__global__ void compute_layer_t_0_kernel(data_t L, data_t h, long3 begins, long3 lengths, data_t *t_0) {
+    int i = blockDim.x * blockIdx.x + threadIdx.x, i_stride = gridDim.x * blockDim.x;
+    int j = blockDim.y * blockIdx.y + threadIdx.y, j_stride = gridDim.y * blockDim.y;
+    int k = blockDim.z * blockIdx.z + threadIdx.z, k_stride = gridDim.z * blockDim.z;
+    while (i < lengths.x) {
+        while (j < lengths.y) {
+            while (k < lengths.z) {
+                ind_t i_coord = begins.x + i;
+                ind_t j_coord = begins.y + j;
+                ind_t k_coord = begins.z + k;
+                CU_ELT(t_0, lengths, i, j, k) = reference(L, L, L, i_coord*h, j_coord*h, k_coord*h, C(0.0));
+                k += k_stride;
+            }
+            j += j_stride;
+        }
+        i += i_stride;
+    }
+}
+
+__global__ void diff_with_ref_kernel(data_t L, data_t tau, data_t h, ind_t N, int n,
+                                     long3 begins, long3 lengths, data_t *computed, data_t *diffs) {
+    int i = blockDim.x * blockIdx.x + threadIdx.x, i_stride = gridDim.x * blockDim.x;
+    int j = blockDim.y * blockIdx.y + threadIdx.y, j_stride = gridDim.y * blockDim.y;
+    int k = blockDim.z * blockIdx.z + threadIdx.z, k_stride = gridDim.z * blockDim.z;
+    while (i < lengths.x) {
+        while (j < lengths.y) {
+            while (k < lengths.z) {
+                ind_t i_coord = begins.x + i;
+                ind_t j_coord = begins.y + j;
+                ind_t k_coord = begins.z + k;
+                ELT_REAL(diffs, lengths.y, lengths.z, i, j, k) = FABS(
+                    CU_ELT(computed, lengths, i, j, k) -
+                    reference(L, L, L, i_coord*h, j_coord*h, k_coord*h, tau*n)
+                );
+                k += k_stride;
+            }
+            j += j_stride;
+        }
+        i += i_stride;
+    }
+}
+
+
+// Compute the second or latter time layer
+void cuda_compute_generic_layer(struct task_spec *task,
+                                data_t *host_cur, data_t *device_cur,
+                                data_t *host_prev_next, data_t *device_prev_next) {
+    ind_t N = task->N;
+    data_t tau = task->tau, L = task->L, h = L / N;
+    long3 begins = {task->begins[0], task->begins[1], task->begins[2]},
+          lengths = {task->lengths[0], task->lengths[1], task->lengths[2]};
+    dim3 grid_dims = {task->grid_dims[0], task->grid_dims[1], task->grid_dims[2]};
+    dim3 block_dims = {task->block_dims[0], task->block_dims[1], task->block_dims[2]};
+
+    CSC(cudaMemcpy(device_cur, host_cur, task->area_size, cudaMemcpyHostToDevice));
+    CSC(cudaMemcpy(device_prev_next, host_prev_next, task->area_size, cudaMemcpyHostToDevice));
+
+    // cudaEvent_t stop;
+    // cudaEventCreate(&stop);
+    compute_generic_layer_kernel<<<grid_dims, block_dims>>>(L, tau, h, N, begins, lengths, device_cur, device_prev_next);
+    // cudaEventRecord(stop);
+    // cudaEventSynchronize(stop);
+    // CSC(cudaGetLastError());
+
+    CSC(cudaMemcpy(host_prev_next, device_prev_next, task->area_size, cudaMemcpyDeviceToHost));
+}
+
+// Compute the first time layer. Huge copy&paste from compute_generic_layer()
+void cuda_compute_layer_t_1(struct task_spec *task,
+                            data_t *host_t_0, data_t *device_t_0, data_t *host_t_1, data_t *device_t_1) {
+    ind_t N = task->N;
+    data_t tau = task->tau, L = task->L, h = L / N;
+    long3 begins = {task->begins[0], task->begins[1], task->begins[2]},
+          lengths = {task->lengths[0], task->lengths[1], task->lengths[2]};
+    dim3 grid_dims = {task->grid_dims[0], task->grid_dims[1], task->grid_dims[2]};
+    dim3 block_dims = {task->block_dims[0], task->block_dims[1], task->block_dims[2]};
+
+    CSC(cudaMemcpy(device_t_0, host_t_0, task->area_size, cudaMemcpyHostToDevice));
+
+    // cudaEvent_t stop;
+    // cudaEventCreate(&stop);
+    compute_layer_t_1_kernel<<<grid_dims, block_dims>>>(L, tau, h, N, begins, lengths, device_t_1, device_t_0);
+    // cudaEventRecord(stop);
+    // cudaEventSynchronize(stop);
+    // CSC(cudaGetLastError());
+
+    CSC(cudaMemcpy(host_t_1, device_t_1, task->area_size, cudaMemcpyDeviceToHost));
+}
+
+// Compute the zero'th time layer
+void cuda_compute_layer_t_0(struct task_spec *task, data_t *host_t_0, data_t *device_t_0) {
+    ind_t N = task->N;
+    data_t L = task->L, h = L / N;
+    long3 begins = {task->begins[0], task->begins[1], task->begins[2]},
+          lengths = {task->lengths[0], task->lengths[1], task->lengths[2]};
+    dim3 grid_dims = {task->grid_dims[0], task->grid_dims[1], task->grid_dims[2]};
+    dim3 block_dims = {task->block_dims[0], task->block_dims[1], task->block_dims[2]};
+
+    // cudaEvent_t stop;
+    // cudaEventCreate(&stop);
+    compute_layer_t_0_kernel<<<grid_dims, block_dims>>>(L, h, begins, lengths, device_t_0);
+    // cudaEventRecord(stop);
+    // cudaEventSynchronize(stop);
+    // CSC(cudaGetLastError());
+
+    CSC(cudaMemcpy(host_t_0, device_t_0, task->area_size, cudaMemcpyDeviceToHost));
+}
+
+// returns sum in place of mean
+struct diff_data_t cuda_diff_with_ref(struct task_spec *task, data_t *computed, int n) {
+    ind_t N = task->N;
+    data_t tau = task->tau, L = task->L, h = L / N;
+    long3 begins = {task->begins[0], task->begins[1], task->begins[2]},
+          lengths = {task->lengths[0], task->lengths[1], task->lengths[2]};
+    dim3 grid_dims = {task->grid_dims[0], task->grid_dims[1], task->grid_dims[2]};
+    dim3 block_dims = {task->block_dims[0], task->block_dims[1], task->block_dims[2]};
+
+    data_t *diffs;
+    size_t diffs_size = task->lengths[0] * task->lengths[1] * task->lengths[2];
+    // Not optimal, but simple
+    CSC(cudaMalloc(&diffs, diffs_size * sizeof(data_t)));
+
+    // cudaEvent_t stop;
+    // cudaEventCreate(&stop);
+    diff_with_ref_kernel<<<grid_dims, block_dims>>>(L, tau, h, N, n, begins, lengths, computed, diffs);
+    // cudaEventRecord(stop);
+    // cudaEventSynchronize(stop);
+    // CSC(cudaGetLastError());
+
+    thrust::device_ptr<data_t> diffs_ptr = thrust::device_pointer_cast(diffs);
+    data_t sum = thrust::reduce(diffs_ptr, diffs_ptr + diffs_size, C(0.0), thrust::plus<data_t>());
+    data_t max = thrust::reduce(diffs_ptr, diffs_ptr + diffs_size, C(0.0), thrust::maximum<data_t>());
+
+    CSC(cudaFree(diffs));
+
+    // return sum in place of mean
+    return {max, sum};
+}
+
+void *cuda_malloc(size_t size) {
+    void *res;
+    CSC(cudaMalloc(&res, size));
+    return res;
+}
+
+void cuda_free(void *ptr) {
+    CSC(cudaFree(ptr));
+}
