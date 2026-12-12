@@ -267,12 +267,12 @@ int main(int argc, char *argv[]) {
     // Since calculation of the i,j,k,(t+1) element uses only i,j,k from (t-1)'th layer,
     // we can just write the "next" layer (t+1) in place of "prev" (t-1).
     data_t *host_arrays[2];
-    host_arrays[0] = malloc(task.area_size);
-    host_arrays[1] = malloc(task.area_size);
+    host_arrays[0] = (data_t *)malloc(task.area_size);
+    host_arrays[1] = (data_t *)malloc(task.area_size);
 
     data_t *device_arrays[2];
-    device_arrays[0] = cuda_malloc(task.area_size);
-    device_arrays[1] = cuda_malloc(task.area_size);
+    device_arrays[0] = (data_t *)cuda_malloc(task.area_size);
+    device_arrays[1] = (data_t *)cuda_malloc(task.area_size);
 
     if (json)
         ONCE(printf("{\"processes\": %d, \"N\": %lu, \"L\": %lf, \"tau\": %lf, \"measurements\": [\n",

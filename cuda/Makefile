@@ -1,12 +1,14 @@
-NVCC = nvcc
-NVCCFLAGS = -O3 -Xcompiler -Wall
-
 CC = mpicc
 CFLAGS = -O3 -g -Wall -fopenmp
-LDLIBS = -lm -fopenmp -lcudart
+LDLIBS = -lm -fopenmp
+
+NVCC = nvcc
+HOST_COMPILER = mpic++  # because CUDA is C++
+ARCH = sm_60
+NVCCFLAGS = -O3 -arch $(ARCH) -ccbin $(HOST_COMPILER) -Xcompiler -Wall
 
 main: main.o kernels.o
-	$(NVCC) kernels.o main.o -o $@ -I/usr/lib/x86_64-linux-gnu/openmpi/include -I/usr/lib/x86_64-linux-gnu/openmpi/include/openmpi -L/usr/lib/x86_64-linux-gnu/openmpi/lib -lmpi -lgomp
+	$(NVCC) $(NVCCFLAGS) kernels.o main.o -o $@ -lgomp
 
 kernels.o: kernels.cu main.h
 	$(NVCC) $(NVCCFLAGS) -c -o $@ $<
