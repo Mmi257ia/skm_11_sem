@@ -3,7 +3,6 @@
 #include <stdio.h>
 #include <string.h>
 #include <math.h>
-#include <omp.h>
 #include <mpi.h>
 
 #include "main.h"
@@ -157,32 +156,40 @@ void do_communication(struct task_spec *task, struct comm_data *comm_data, data_
 // Compute the second or latter time layer
 void compute_generic_layer(struct task_spec *task, struct comm_data *comm_data,
                            data_t *host_cur, data_t *device_cur,
-                           data_t *host_prev_next, data_t *device_prev_next) {
+                           data_t *host_prev_next, data_t *device_prev_next,
+                           struct time_stat *timings) {
+    double start = MPI_Wtime();
     do_communication(task, comm_data, host_cur);
-    cuda_compute_generic_layer(task, host_cur, device_cur, host_prev_next, device_prev_next);
+    timings->communication = MPI_Wtime() - start;
+    cuda_compute_generic_layer(task, host_cur, device_cur, host_prev_next, device_prev_next, timings);
 }
 
 // Compute the first time layer. Huge copy&paste from compute_generic_layer()
 void compute_layer_t_1(struct task_spec *task, struct comm_data *comm_data,
-                       data_t *host_t_0, data_t *device_t_0, data_t *host_t_1, data_t *device_t_1) {
+                       data_t *host_t_0, data_t *device_t_0, data_t *host_t_1, data_t *device_t_1,
+                       struct time_stat *timings) {
+    double start = MPI_Wtime();
     do_communication(task, comm_data, host_t_0);
-    cuda_compute_layer_t_1(task, host_t_0, device_t_0, host_t_1, device_t_1);
+    timings->communication = MPI_Wtime() - start;
+    cuda_compute_layer_t_1(task, host_t_0, device_t_0, host_t_1, device_t_1, timings);
 }
 
 // Compute the zero'th time layer
-void compute_layer_t_0(struct task_spec *task, data_t *host_t_0, data_t *device_t_0) {
-    cuda_compute_layer_t_0(task, host_t_0, device_t_0);
+void compute_layer_t_0(struct task_spec *task, data_t *host_t_0, data_t *device_t_0, struct time_stat *timings) {
+    timings->communication = 0.0f;
+    cuda_compute_layer_t_0(task, host_t_0, device_t_0, timings);
 }
 
 // Compute the k'th time layer. Assuming Lx == Ly == Lz == L
 void compute_layer(struct task_spec *task, struct comm_data *comm_data, int n,
-                   data_t *host_cur, data_t *device_cur, data_t *host_prev_next, data_t *device_prev_next) {
+                   data_t *host_cur, data_t *device_cur, data_t *host_prev_next, data_t *device_prev_next,
+                   struct time_stat *timings) {
     if (n == 0)
-        compute_layer_t_0(task, host_prev_next, device_prev_next);
+        compute_layer_t_0(task, host_prev_next, device_prev_next, timings);
     else if (n == 1)
-        compute_layer_t_1(task, comm_data, host_cur, device_cur, host_prev_next, device_prev_next);
+        compute_layer_t_1(task, comm_data, host_cur, device_cur, host_prev_next, device_prev_next, timings);
     else
-        compute_generic_layer(task, comm_data, host_cur, device_cur, host_prev_next, device_prev_next);
+        compute_generic_layer(task, comm_data, host_cur, device_cur, host_prev_next, device_prev_next, timings);
     MPI_Barrier(comm_data->cart_comm);
 }
 
@@ -280,19 +287,24 @@ int main(int argc, char *argv[]) {
     double total_time = 0.0, first_two_steps_time = 0.0;
     for (int n = 0; n <= K; ++n) {
         int prev_next_ind = n % 2;
-        double layer_start = omp_get_wtime();
+        struct time_stat timings;
+        double layer_start = MPI_Wtime();
         compute_layer(&task, &comm_data, n,
                       host_arrays[1 - prev_next_ind], device_arrays[1 - prev_next_ind],
-                      host_arrays[prev_next_ind], device_arrays[prev_next_ind]);
-        double layer_time = omp_get_wtime() - layer_start;
+                      host_arrays[prev_next_ind], device_arrays[prev_next_ind], &timings);
+        timings.total = MPI_Wtime() - layer_start;
         struct diff_data_t diff = diff_with_ref(&task, &comm_data, device_arrays[prev_next_ind], n);
         if (!json) {
             if (n < 2)
-                first_two_steps_time += layer_time;
-            total_time += layer_time;
-            ONCE(printf("step #%d: time = %lf, max diff = %.2le; mean diff = %.2le\n", n, layer_time, diff.max, diff.mean));
+                first_two_steps_time += timings.total;
+            total_time += timings.total;
+            ONCE(printf("step #%d: time = %lf (%lf, %lf, %lf, %lf), max diff = %.2le; mean diff = %.2le\n",
+                        n, timings.total, timings.communication, timings.copy_to_device, timings.kernel,
+                        timings.copy_to_host, diff.max, diff.mean));
         } else
-            ONCE(printf("\t{\"time\": %lf, \"diff\": %.2le}%s\n", layer_time, diff.max, n == K ? "" : ","));
+            ONCE(printf("\t{\"time\": %lf, \"time_stages\": [%lf, %lf, %lf, %lf], \"diff\": %.2le}%s\n",
+                        timings.total, timings.communication, timings.copy_to_device, timings.kernel,
+                        timings.copy_to_host, diff.max, n == K ? "" : ","));
     }
     if (json)
         ONCE(printf("]}\n"));

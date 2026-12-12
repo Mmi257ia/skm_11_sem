@@ -1,6 +1,6 @@
 CC = mpicc
-CFLAGS = -O3 -g -Wall -fopenmp
-LDLIBS = -lm -fopenmp
+CFLAGS = -O3 -g -Wall
+LDLIBS = -lm
 
 NVCC = nvcc
 HOST_COMPILER = mpic++  # because CUDA is C++
@@ -8,7 +8,7 @@ ARCH = sm_60
 NVCCFLAGS = -O3 -arch $(ARCH) -ccbin $(HOST_COMPILER) -Xcompiler -Wall
 
 main: main.o kernels.o
-	$(NVCC) $(NVCCFLAGS) kernels.o main.o -o $@ -lgomp
+	$(NVCC) $(NVCCFLAGS) kernels.o main.o -o $@
 
 kernels.o: kernels.cu main.h
 	$(NVCC) $(NVCCFLAGS) -c -o $@ $<

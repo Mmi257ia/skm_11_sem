@@ -67,6 +67,11 @@ struct diff_data_t {
 };
 
 
+struct time_stat {
+    float communication, copy_to_device, kernel, copy_to_host, total;
+};
+
+
 // CUDA functions
 #ifdef __cplusplus
 #define EXTERN_C extern "C"
@@ -77,14 +82,16 @@ struct diff_data_t {
 EXTERN_C
 void cuda_compute_generic_layer(struct task_spec *task,
                                 data_t *host_cur, data_t *device_cur,
-                                data_t *host_prev_next, data_t *device_prev_next);
+                                data_t *host_prev_next, data_t *device_prev_next,
+                                struct time_stat *timings);
 
 EXTERN_C
 void cuda_compute_layer_t_1(struct task_spec *task,
-                            data_t *host_t_0, data_t *device_t_0, data_t *host_t_1, data_t *device_t_1);
+                            data_t *host_t_0, data_t *device_t_0, data_t *host_t_1, data_t *device_t_1,
+                            struct time_stat *timings);
 
 EXTERN_C
-void cuda_compute_layer_t_0(struct task_spec *task, data_t *host_t_0, data_t *device_t_0);
+void cuda_compute_layer_t_0(struct task_spec *task, data_t *host_t_0, data_t *device_t_0, struct time_stat *timings);
 
 EXTERN_C
 struct diff_data_t cuda_diff_with_ref(struct task_spec *task, data_t *computed, int n);
