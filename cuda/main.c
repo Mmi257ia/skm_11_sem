@@ -194,10 +194,10 @@ void compute_layer(struct task_spec *task, struct comm_data *comm_data, int n,
 }
 
 // Compute the difference between a step's results and reference
-struct diff_data_t diff_with_ref(struct task_spec *task, struct comm_data *comm_data, data_t *computed, int n) {
+struct diff_data_t diff_with_ref(struct task_spec *task, struct comm_data *comm_data, data_t *computed, data_t *diffs_buf, int n) {
     ind_t N = task->N;
 
-    struct diff_data_t res = cuda_diff_with_ref(task, computed, n);
+    struct diff_data_t res = cuda_diff_with_ref(task, computed, diffs_buf, n);
     MPI_Allreduce(MPI_IN_PLACE, &res.max, 1, MPI_DATA_T, MPI_MAX, comm_data->cart_comm);
     MPI_Allreduce(MPI_IN_PLACE, &res.mean, 1, MPI_DATA_T, MPI_SUM, comm_data->cart_comm);
     res.mean /= ((N+1)*(N+1)*(N+1));
@@ -293,7 +293,8 @@ int main(int argc, char *argv[]) {
                       host_arrays[1 - prev_next_ind], device_arrays[1 - prev_next_ind],
                       host_arrays[prev_next_ind], device_arrays[prev_next_ind], &timings);
         timings.total = MPI_Wtime() - layer_start;
-        struct diff_data_t diff = diff_with_ref(&task, &comm_data, device_arrays[prev_next_ind], n);
+        struct diff_data_t diff = diff_with_ref(&task, &comm_data,
+                                                device_arrays[prev_next_ind], device_arrays[1 - prev_next_ind], n);
         if (!json) {
             if (n < 2)
                 first_two_steps_time += timings.total;

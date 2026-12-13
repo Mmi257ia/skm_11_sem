@@ -94,7 +94,7 @@ EXTERN_C
 void cuda_compute_layer_t_0(struct task_spec *task, data_t *host_t_0, data_t *device_t_0, struct time_stat *timings);
 
 EXTERN_C
-struct diff_data_t cuda_diff_with_ref(struct task_spec *task, data_t *computed, int n);
+struct diff_data_t cuda_diff_with_ref(struct task_spec *task, data_t *computed, data_t *diffs_buf, int n);
 
 EXTERN_C
 void *cuda_malloc(size_t size);

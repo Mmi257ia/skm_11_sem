@@ -273,31 +273,25 @@ void cuda_compute_layer_t_0(struct task_spec *task, data_t *host_t_0, data_t *de
 }
 
 // returns sum in place of mean
-struct diff_data_t cuda_diff_with_ref(struct task_spec *task, data_t *computed, int n) {
+struct diff_data_t cuda_diff_with_ref(struct task_spec *task, data_t *computed, data_t *diffs_buf, int n) {
     ind_t N = task->N;
     data_t tau = task->tau, L = task->L, h = L / N;
     long3 begins = {task->begins[0], task->begins[1], task->begins[2]},
           lengths = {task->lengths[0], task->lengths[1], task->lengths[2]};
     dim3 grid_dims(task->grid_dims[0], task->grid_dims[1], task->grid_dims[2]);
     dim3 block_dims(task->block_dims[0], task->block_dims[1], task->block_dims[2]);
-
-    data_t *diffs;
     size_t diffs_size = task->lengths[0] * task->lengths[1] * task->lengths[2];
-    // Not optimal, but simple
-    CSC(cudaMalloc(&diffs, diffs_size * sizeof(data_t)));
 
     // cudaEvent_t stop;
     // cudaEventCreate(&stop);
-    diff_with_ref_kernel<<<grid_dims, block_dims>>>(L, tau, h, N, n, begins, lengths, computed, diffs);
+    diff_with_ref_kernel<<<grid_dims, block_dims>>>(L, tau, h, N, n, begins, lengths, computed, diffs_buf);
     // cudaEventRecord(stop);
     // cudaEventSynchronize(stop);
     // CSC(cudaGetLastError());
 
-    thrust::device_ptr<data_t> diffs_ptr = thrust::device_pointer_cast(diffs);
+    thrust::device_ptr<data_t> diffs_ptr = thrust::device_pointer_cast(diffs_buf);
     data_t sum = thrust::reduce(diffs_ptr, diffs_ptr + diffs_size, C(0.0), thrust::plus<data_t>());
     data_t max = thrust::reduce(diffs_ptr, diffs_ptr + diffs_size, C(0.0), thrust::maximum<data_t>());
-
-    CSC(cudaFree(diffs));
 
     // return sum in place of mean
     return {max, sum};
