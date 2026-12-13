@@ -5,7 +5,7 @@
 #include <string.h>
 #include <omp.h>
 
-#define DATA_DOUBLE
+// #define DATA_DOUBLE
 
 #ifdef DATA_DOUBLE
 typedef double data_t;
