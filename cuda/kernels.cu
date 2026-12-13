@@ -71,12 +71,16 @@ do {											                    \
 	}										                        \
 } while (0)
 
+// Block dims and grid dims that are passed as config for kernel calls are reversed,
+// so thread.x corresponds to the axis that elsewhere is called Z and vice versa.
+// This mess is here because Z axis is inner everywhere, but for CUDA it is natural
+// to have X as the inner axis. 
 
 __global__ void compute_generic_layer_kernel(data_t L, data_t tau, data_t h, ind_t N,
                                              long3 begins, long3 lengths, data_t *cur, data_t *prev_next) {
-    int i = blockDim.x * blockIdx.x + threadIdx.x, i_stride = gridDim.x * blockDim.x;
+    int i = blockDim.z * blockIdx.z + threadIdx.z, i_stride = gridDim.z * blockDim.z;
     int j = blockDim.y * blockIdx.y + threadIdx.y, j_stride = gridDim.y * blockDim.y;
-    int k = blockDim.z * blockIdx.z + threadIdx.z, k_stride = gridDim.z * blockDim.z;
+    int k = blockDim.x * blockIdx.x + threadIdx.x, k_stride = gridDim.x * blockDim.x;
     while (i < lengths.x) {
         while (j < lengths.y) {
             while (k < lengths.z) {
@@ -98,9 +102,9 @@ __global__ void compute_generic_layer_kernel(data_t L, data_t tau, data_t h, ind
 
 __global__ void compute_layer_t_1_kernel(data_t L, data_t tau, data_t h, ind_t N,
                                          long3 begins, long3 lengths, data_t *t_1, data_t *t_0) {
-    int i = blockDim.x * blockIdx.x + threadIdx.x, i_stride = gridDim.x * blockDim.x;
+    int i = blockDim.z * blockIdx.z + threadIdx.z, i_stride = gridDim.z * blockDim.z;
     int j = blockDim.y * blockIdx.y + threadIdx.y, j_stride = gridDim.y * blockDim.y;
-    int k = blockDim.z * blockIdx.z + threadIdx.z, k_stride = gridDim.z * blockDim.z;
+    int k = blockDim.x * blockIdx.x + threadIdx.x, k_stride = gridDim.x * blockDim.x;
     while (i < lengths.x) {
         while (j < lengths.y) {
             while (k < lengths.z) {
@@ -120,9 +124,9 @@ __global__ void compute_layer_t_1_kernel(data_t L, data_t tau, data_t h, ind_t N
 }
 
 __global__ void compute_layer_t_0_kernel(data_t L, data_t h, long3 begins, long3 lengths, data_t *t_0) {
-    int i = blockDim.x * blockIdx.x + threadIdx.x, i_stride = gridDim.x * blockDim.x;
+    int i = blockDim.z * blockIdx.z + threadIdx.z, i_stride = gridDim.z * blockDim.z;
     int j = blockDim.y * blockIdx.y + threadIdx.y, j_stride = gridDim.y * blockDim.y;
-    int k = blockDim.z * blockIdx.z + threadIdx.z, k_stride = gridDim.z * blockDim.z;
+    int k = blockDim.x * blockIdx.x + threadIdx.x, k_stride = gridDim.x * blockDim.x;
     while (i < lengths.x) {
         while (j < lengths.y) {
             while (k < lengths.z) {
@@ -140,9 +144,9 @@ __global__ void compute_layer_t_0_kernel(data_t L, data_t h, long3 begins, long3
 
 __global__ void diff_with_ref_kernel(data_t L, data_t tau, data_t h, ind_t N, int n,
                                      long3 begins, long3 lengths, data_t *computed, data_t *diffs) {
-    int i = blockDim.x * blockIdx.x + threadIdx.x, i_stride = gridDim.x * blockDim.x;
+    int i = blockDim.z * blockIdx.z + threadIdx.z, i_stride = gridDim.z * blockDim.z;
     int j = blockDim.y * blockIdx.y + threadIdx.y, j_stride = gridDim.y * blockDim.y;
-    int k = blockDim.z * blockIdx.z + threadIdx.z, k_stride = gridDim.z * blockDim.z;
+    int k = blockDim.x * blockIdx.x + threadIdx.x, k_stride = gridDim.x * blockDim.x;
     while (i < lengths.x) {
         while (j < lengths.y) {
             while (k < lengths.z) {
@@ -171,8 +175,8 @@ void cuda_compute_generic_layer(struct task_spec *task,
     data_t tau = task->tau, L = task->L, h = L / N;
     long3 begins = {task->begins[0], task->begins[1], task->begins[2]},
           lengths = {task->lengths[0], task->lengths[1], task->lengths[2]};
-    dim3 grid_dims(task->grid_dims[0], task->grid_dims[1], task->grid_dims[2]);
-    dim3 block_dims(task->block_dims[0], task->block_dims[1], task->block_dims[2]);
+    dim3 grid_dims(task->grid_dims[2], task->grid_dims[1], task->grid_dims[0]);
+    dim3 block_dims(task->block_dims[2], task->block_dims[1], task->block_dims[0]);
 
     cudaEvent_t events[4];
     for (int i = 0; i < 4; ++i)
@@ -210,8 +214,8 @@ void cuda_compute_layer_t_1(struct task_spec *task,
     data_t tau = task->tau, L = task->L, h = L / N;
     long3 begins = {task->begins[0], task->begins[1], task->begins[2]},
           lengths = {task->lengths[0], task->lengths[1], task->lengths[2]};
-    dim3 grid_dims(task->grid_dims[0], task->grid_dims[1], task->grid_dims[2]);
-    dim3 block_dims(task->block_dims[0], task->block_dims[1], task->block_dims[2]);
+    dim3 grid_dims(task->grid_dims[2], task->grid_dims[1], task->grid_dims[0]);
+    dim3 block_dims(task->block_dims[2], task->block_dims[1], task->block_dims[0]);
 
     cudaEvent_t events[4];
     for (int i = 0; i < 4; ++i)
@@ -246,8 +250,8 @@ void cuda_compute_layer_t_0(struct task_spec *task, data_t *host_t_0, data_t *de
     data_t L = task->L, h = L / N;
     long3 begins = {task->begins[0], task->begins[1], task->begins[2]},
           lengths = {task->lengths[0], task->lengths[1], task->lengths[2]};
-    dim3 grid_dims(task->grid_dims[0], task->grid_dims[1], task->grid_dims[2]);
-    dim3 block_dims(task->block_dims[0], task->block_dims[1], task->block_dims[2]);
+    dim3 grid_dims(task->grid_dims[2], task->grid_dims[1], task->grid_dims[0]);
+    dim3 block_dims(task->block_dims[2], task->block_dims[1], task->block_dims[0]);
 
     cudaEvent_t events[3];
     for (int i = 0; i < 3; ++i)
@@ -278,9 +282,9 @@ struct diff_data_t cuda_diff_with_ref(struct task_spec *task, data_t *computed, 
     data_t tau = task->tau, L = task->L, h = L / N;
     long3 begins = {task->begins[0], task->begins[1], task->begins[2]},
           lengths = {task->lengths[0], task->lengths[1], task->lengths[2]};
-    dim3 grid_dims(task->grid_dims[0], task->grid_dims[1], task->grid_dims[2]);
-    dim3 block_dims(task->block_dims[0], task->block_dims[1], task->block_dims[2]);
     size_t diffs_size = task->lengths[0] * task->lengths[1] * task->lengths[2];
+    dim3 grid_dims(task->grid_dims[2], task->grid_dims[1], task->grid_dims[0]);
+    dim3 block_dims(task->block_dims[2], task->block_dims[1], task->block_dims[0]);
 
     // cudaEvent_t stop;
     // cudaEventCreate(&stop);

@@ -254,7 +254,7 @@ int main(int argc, char *argv[]) {
     }
     task.area_size = (task.lengths[0]+2) * (task.lengths[1]+2) * (task.lengths[2]+2) * sizeof(data_t);
 
-    task.block_dims[0] = 16, task.block_dims[1] = 16, task.block_dims[2] = 2;
+    task.block_dims[0] = 4, task.block_dims[1] = 4, task.block_dims[2] = 64;
     for (int i = 0; i < NDIMS; ++i)
         task.grid_dims[i] = (task.lengths[i] + task.block_dims[i] - 1) / task.block_dims[i];
 
