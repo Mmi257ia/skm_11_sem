@@ -176,30 +176,30 @@ void cuda_compute_generic_layer(struct task_spec *task,
 
     cudaEvent_t events[4];
     for (int i = 0; i < 4; ++i)
-        cudaEventCreate(&events[i]);
+        CSC(cudaEventCreate(&events[i]));
 
-    cudaEventRecord(events[0]);
+    CSC(cudaEventRecord(events[0]));
     CSC(cudaMemcpy(device_cur, host_cur, task->area_size, cudaMemcpyHostToDevice));
     CSC(cudaMemcpy(device_prev_next, host_prev_next, task->area_size, cudaMemcpyHostToDevice));
     
-    cudaEventRecord(events[1]);
+    CSC(cudaEventRecord(events[1]));
     compute_generic_layer_kernel<<<grid_dims, block_dims>>>(L, tau, h, N, begins, lengths, device_cur, device_prev_next);
 
-    cudaEventRecord(events[2]);
+    CSC(cudaEventRecord(events[2]));
     // cudaEventSynchronize(stop);
     // CSC(cudaGetLastError());
     CSC(cudaMemcpy(host_prev_next, device_prev_next, task->area_size, cudaMemcpyDeviceToHost));
     
-    cudaEventRecord(events[3]);
-    cudaEventSynchronize(events[3]);
-    cudaEventElapsedTime(&timings->copy_to_device, events[0], events[1]);
-    cudaEventElapsedTime(&timings->kernel, events[1], events[2]);
-    cudaEventElapsedTime(&timings->copy_to_host, events[2], events[3]);
+    CSC(cudaEventRecord(events[3]));
+    CSC(cudaEventSynchronize(events[3]));
+    CSC(cudaEventElapsedTime(&timings->copy_to_device, events[0], events[1]));
+    CSC(cudaEventElapsedTime(&timings->kernel, events[1], events[2]));
+    CSC(cudaEventElapsedTime(&timings->copy_to_host, events[2], events[3]));
     timings->copy_to_device /= 1000;
     timings->kernel /= 1000;
     timings->copy_to_host /= 1000;
     for (int i = 0; i < 4; ++i)
-        cudaEventDestroy(events[i]);
+        CSC(cudaEventDestroy(events[i]));
 }
 
 // Compute the first time layer. Huge copy&paste from compute_generic_layer()
@@ -215,29 +215,29 @@ void cuda_compute_layer_t_1(struct task_spec *task,
 
     cudaEvent_t events[4];
     for (int i = 0; i < 4; ++i)
-        cudaEventCreate(&events[i]);
+        CSC(cudaEventCreate(&events[i]));
 
-    cudaEventRecord(events[0]);
+    CSC(cudaEventRecord(events[0]));
     CSC(cudaMemcpy(device_t_0, host_t_0, task->area_size, cudaMemcpyHostToDevice));
 
-    cudaEventRecord(events[1]);
+    CSC(cudaEventRecord(events[1]));
     compute_layer_t_1_kernel<<<grid_dims, block_dims>>>(L, tau, h, N, begins, lengths, device_t_1, device_t_0);
 
-    cudaEventRecord(events[2]);
+    CSC(cudaEventRecord(events[2]));
     // cudaEventSynchronize(stop);
     // CSC(cudaGetLastError());
     CSC(cudaMemcpy(host_t_1, device_t_1, task->area_size, cudaMemcpyDeviceToHost));
 
-    cudaEventRecord(events[3]);
-    cudaEventSynchronize(events[3]);
-    cudaEventElapsedTime(&timings->copy_to_device, events[0], events[1]);
-    cudaEventElapsedTime(&timings->kernel, events[1], events[2]);
-    cudaEventElapsedTime(&timings->copy_to_host, events[2], events[3]);
+    CSC(cudaEventRecord(events[3]));
+    CSC(cudaEventSynchronize(events[3]));
+    CSC(cudaEventElapsedTime(&timings->copy_to_device, events[0], events[1]));
+    CSC(cudaEventElapsedTime(&timings->kernel, events[1], events[2]));
+    CSC(cudaEventElapsedTime(&timings->copy_to_host, events[2], events[3]));
     timings->copy_to_device /= 1000;
     timings->kernel /= 1000;
     timings->copy_to_host /= 1000;
     for (int i = 0; i < 4; ++i)
-        cudaEventDestroy(events[i]);
+        CSC(cudaEventDestroy(events[i]));
 }
 
 // Compute the zero'th time layer
@@ -251,25 +251,25 @@ void cuda_compute_layer_t_0(struct task_spec *task, data_t *host_t_0, data_t *de
 
     cudaEvent_t events[3];
     for (int i = 0; i < 3; ++i)
-        cudaEventCreate(&events[i]);
+        CSC(cudaEventCreate(&events[i]));
 
-    cudaEventRecord(events[0]);
+    CSC(cudaEventRecord(events[0]));
     compute_layer_t_0_kernel<<<grid_dims, block_dims>>>(L, h, begins, lengths, device_t_0);
 
-    cudaEventRecord(events[1]);
+    CSC(cudaEventRecord(events[1]));
     // cudaEventSynchronize(stop);
     // CSC(cudaGetLastError());
     CSC(cudaMemcpy(host_t_0, device_t_0, task->area_size, cudaMemcpyDeviceToHost));
 
-    cudaEventRecord(events[2]);
-    cudaEventSynchronize(events[2]);
+    CSC(cudaEventRecord(events[2]));
+    CSC(cudaEventSynchronize(events[2]));
     timings->copy_to_device = 0.0f;
-    cudaEventElapsedTime(&timings->kernel, events[0], events[1]);
-    cudaEventElapsedTime(&timings->copy_to_host, events[1], events[2]);
+    CSC(cudaEventElapsedTime(&timings->kernel, events[0], events[1]));
+    CSC(cudaEventElapsedTime(&timings->copy_to_host, events[1], events[2]));
     timings->kernel /= 1000;
     timings->copy_to_host /= 1000;
     for (int i = 0; i < 3; ++i)
-        cudaEventDestroy(events[i]);
+        CSC(cudaEventDestroy(events[i]));
 }
 
 // returns sum in place of mean
