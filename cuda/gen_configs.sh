@@ -5,10 +5,10 @@ function emit_script() {
     echo '#BSUB -W 0:30'
     echo '#BSUB -o '$1'/'$2'_'$3'_'$4'.out'
     echo '#BSUB -e '$1'/'$2'_'$3'_'$4'.err'
-    echo '#BSUB -R "span[ptile='$5']"'
+    echo '#BSUB -R "span[ptile='$5'] affinity[numa(1):cpubind=core:membind=localonly]"'
     echo '#BSUB -gpu "num='$5':mode=exclusive_process"'
     echo '#BSUB -m "polus-c2-ib polus-c3-ib polus-c4-ib"'
-    echo "mpiexec ./main $2 $3 0.0001 22 json"
+    echo "mpiexec -n $4 ./main $2 $3 0.0001 22 json"
 }
 
 SCRIPTS_DIR=$1
