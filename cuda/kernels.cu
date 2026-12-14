@@ -310,3 +310,13 @@ void *cuda_malloc(size_t size) {
 void cuda_free(void *ptr) {
     CSC(cudaFree(ptr));
 }
+
+void *cuda_malloc_host(size_t size) {
+    void *res;
+    CSC(cudaMallocHost(&res, size));
+    return res;
+}
+
+void cuda_free_host(void *ptr) {
+    CSC(cudaFreeHost(ptr));
+}

@@ -102,4 +102,10 @@ void *cuda_malloc(size_t size);
 EXTERN_C
 void cuda_free(void *ptr);
 
+EXTERN_C
+void *cuda_malloc_host(size_t size);
+
+EXTERN_C
+void cuda_free_host(void *ptr);
+
 #endif // MAIN_H
