@@ -223,6 +223,7 @@ int parse_argv(struct task_spec *task, int *K, bool *json, int argc, char *argv[
 
 int main(int argc, char *argv[]) {
     MPI_Init(&argc, &argv);
+    double init_start_timestamp = MPI_Wtime();
     int pid, processes;
     // is needed since parse_argv() uses ONCE macro which uses pid
     MPI_Comm_rank(MPI_COMM_WORLD, &pid);
@@ -283,9 +284,12 @@ int main(int argc, char *argv[]) {
     device_arrays[0] = (data_t *)cuda_malloc(task.area_size);
     device_arrays[1] = (data_t *)cuda_malloc(task.area_size);
 
+    double init_time = MPI_Wtime() - init_start_timestamp;
     if (json)
-        ONCE(printf("{\"processes\": %d, \"N\": %lu, \"L\": %lf, \"tau\": %lf, \"measurements\": [\n",
-                    processes, task.N, task.L, task.tau));
+        ONCE(printf("{\"processes\": %d, \"N\": %lu, \"L\": %lf, \"tau\": %lf, \"init_time\": %lf, \"measurements\": [\n",
+                    processes, task.N, task.L, task.tau, init_time));
+    else
+        ONCE(printf("Init time: %lf sec\n", init_time));
     double total_time = 0.0, first_two_steps_time = 0.0;
     for (int n = 0; n <= K; ++n) {
         int prev_next_ind = n % 2;
@@ -301,20 +305,16 @@ int main(int argc, char *argv[]) {
             if (n < 2)
                 first_two_steps_time += timings.total;
             total_time += timings.total;
-            ONCE(printf("step #%d: time = %lf (%lf, %lf, %lf, %lf), max diff = %.2le; mean diff = %.2le\n",
+            ONCE(printf("step #%d: time = %lf (%lf, %lf, %lf, %lf) sec, max diff = %.2le; mean diff = %.2le\n",
                         n, timings.total, timings.communication, timings.copy_to_device, timings.kernel,
                         timings.copy_to_host, diff.max, diff.mean));
         } else
-            ONCE(printf("\t{\"time\": %lf, \"time_stages\": [%lf, %lf, %lf, %lf], \"diff\": %.2le}%s\n",
+            ONCE(printf("\t{\"time\": %lf, \"stages_time\": [%lf, %lf, %lf, %lf], \"diff\": %.2le}%s\n",
                         timings.total, timings.communication, timings.copy_to_device, timings.kernel,
                         timings.copy_to_host, diff.max, n == K ? "" : ","));
     }
-    if (json)
-        ONCE(printf("]}\n"));
-    else
-        ONCE(printf("Total time: %lf sec, per time layer: %lf sec, w/out 0'th and 1'st steps: %lf sec\n",
-                    total_time, total_time / (K+1), (total_time - first_two_steps_time) / (K > 1 ? K - 1 : 1)));
 
+    double finalize_start_timestamp = MPI_Wtime();
     cuda_free(device_arrays[1]);
     cuda_free(device_arrays[0]);
     cuda_free_host(host_arrays[1]);
@@ -326,6 +326,14 @@ int main(int argc, char *argv[]) {
     }
 
     MPI_Comm_free(&comm_data.cart_comm);
+    double finalize_time = MPI_Wtime() - finalize_start_timestamp;
+
+    if (json)
+        ONCE(printf("], \"finalize_time\": %lf}\n", finalize_time));
+    else
+        ONCE(printf("Total time: %lf sec, per time layer: %lf sec, w/out 0'th and 1'st steps: %lf sec, finalize time: %lf sec\n",
+                    total_time, total_time / (K+1), (total_time - first_two_steps_time) / (K > 1 ? K - 1 : 1), finalize_time));
+
     MPI_Finalize();
     return 0;
 }
