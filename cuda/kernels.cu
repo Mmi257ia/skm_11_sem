@@ -6,6 +6,7 @@
 #include <string.h>
 #include <stdio.h>
 #include <sched.h>
+#include <unistd.h>
 #include <numa.h>
 
 #include <thrust/device_ptr.h>
@@ -378,8 +379,10 @@ void cuda_init(int pid) {
         selected_gpu = pid % num_devices;
 
     CSC(cudaSetDevice(selected_gpu));
-    fprintf(stderr, "pid %d, CPU NUMA node %d, GPU NUMA node %d, "
-                    "selected device %d\n", pid, cpu_numa, gpu_numa, selected_gpu);
+    char hostname[256];
+    gethostname(hostname, sizeof(hostname));
+    fprintf(stderr, "pid %d, hostname %s, CPU %d, CPU NUMA node %d, GPU NUMA node %d, "
+                    "selected device %d\n", pid, hostname, sched_getcpu(), cpu_numa, gpu_numa, selected_gpu);
 
     // Initialize context
     CSC(cudaFree(0));
