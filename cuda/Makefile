@@ -8,7 +8,7 @@ ARCH = sm_60
 NVCCFLAGS = -O3 -arch $(ARCH) -ccbin $(HOST_COMPILER) -Xcompiler -Wall
 
 main: main.o kernels.o
-	$(NVCC) $(NVCCFLAGS) kernels.o main.o -o $@
+	$(NVCC) $(NVCCFLAGS) kernels.o main.o -o $@ -lnuma
 
 kernels.o: kernels.cu main.h
 	$(NVCC) $(NVCCFLAGS) -c -o $@ $<

@@ -271,6 +271,8 @@ int main(int argc, char *argv[]) {
         comm_data.recv_bufs[2*i + 1] = (data_t *)malloc(length * sizeof(data_t));
     }
 
+    cuda_init(pid);
+
     // Since calculation of the i,j,k,(t+1) element uses only i,j,k from (t-1)'th layer,
     // we can just write the "next" layer (t+1) in place of "prev" (t-1).
     data_t *host_arrays[2];

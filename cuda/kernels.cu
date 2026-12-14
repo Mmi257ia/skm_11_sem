@@ -1,5 +1,12 @@
+#ifndef _GNU_SOURCE
+#define _GNU_SOURCE // for sched_getcpu()
+#endif
+
 #include <stdlib.h>
+#include <string.h>
 #include <stdio.h>
+#include <sched.h>
+#include <numa.h>
 
 #include <thrust/device_ptr.h>
 #include <thrust/extrema.h>
@@ -319,4 +326,61 @@ void *cuda_malloc_host(size_t size) {
 
 void cuda_free_host(void *ptr) {
     CSC(cudaFreeHost(ptr));
+}
+
+
+// Assuming that process is pinned to a NUMA node. Returns -1 if can't determine
+static int get_cpu_numa_node(void) {
+    if (numa_available() < 0) {
+        return -1;
+    }
+    int cpu = sched_getcpu();
+    return cpu < 0 ? -1 : numa_node_of_cpu(cpu);
+}
+
+// Assuming that the device is pinned to a NUMA node and this is readable
+// from sysfs. Returns -1 if can't determine
+static int get_gpu_numa_node(int device) {
+    char pci_bus_id[13];
+    CSC(cudaDeviceGetPCIBusId(pci_bus_id, sizeof(pci_bus_id), device));
+
+    // sysfs path to GPU's NUMA node
+    char path[256];
+    snprintf(path, sizeof(path), "/sys/bus/pci/devices/%s/numa_node", pci_bus_id);
+
+    FILE *f = fopen(path, "r");
+    if (!f)
+        return -1;
+
+    int numa_node = -1;
+    if (fscanf(f, "%d", &numa_node) != 1)
+        numa_node = -1;
+    fclose(f);
+    return numa_node;
+}
+
+void cuda_init(int pid) {
+    int cpu_numa = get_cpu_numa_node();
+    int num_devices;
+    CSC(cudaGetDeviceCount(&num_devices));
+
+    int selected_gpu = -1, gpu_numa = -1;
+    for (int i = 0; i < num_devices; ++i) {
+        gpu_numa = get_gpu_numa_node(i);
+        if (gpu_numa == cpu_numa) {
+            selected_gpu = i;
+            break;
+        }
+    }
+
+    // Fallback: just hope that MPI rank parity will help
+    if (selected_gpu == -1)
+        selected_gpu = pid % num_devices;
+
+    CSC(cudaSetDevice(selected_gpu));
+    fprintf(stderr, "pid %d, CPU NUMA node %d, GPU NUMA node %d, "
+                    "selected device %d\n", pid, cpu_numa, gpu_numa, selected_gpu);
+
+    // Initialize context
+    CSC(cudaFree(0));
 }

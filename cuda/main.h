@@ -108,4 +108,8 @@ void *cuda_malloc_host(size_t size);
 EXTERN_C
 void cuda_free_host(void *ptr);
 
+// Choose a GPU on the same NUMA node and initialize context
+EXTERN_C
+void cuda_init(int pid);
+
 #endif // MAIN_H
