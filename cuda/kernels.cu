@@ -85,6 +85,78 @@ do {											                    \
 // This mess is here because Z axis is inner everywhere, but for CUDA it is natural
 // to have X as the inner axis. 
 
+__global__ void pack_x_slice_kernel(long3 lengths, data_t *unpacked, data_t *packed, ind_t x) {
+    int j = blockDim.y * blockIdx.y + threadIdx.y, j_stride = gridDim.y * blockDim.y;
+    int k = blockDim.x * blockIdx.x + threadIdx.x, k_stride = gridDim.x * blockDim.x;
+    while (j < lengths.y) {
+        while (k < lengths.z) {
+            ELT_REAL(packed, 0, lengths.z, 0, j, k) = CU_ELT(unpacked, lengths, x, j, k);
+            k += k_stride;
+        }
+        j += j_stride;
+    }
+}
+
+__global__ void pack_y_slice_kernel(long3 lengths, data_t *unpacked, data_t *packed, ind_t y) {
+    int i = blockDim.y * blockIdx.y + threadIdx.y, i_stride = gridDim.y * blockDim.y;
+    int k = blockDim.x * blockIdx.x + threadIdx.x, k_stride = gridDim.x * blockDim.x;
+    while (i < lengths.x) {
+        while (k < lengths.z) {
+            ELT_REAL(packed, 0, lengths.z, 0, i, k) = CU_ELT(unpacked, lengths, i, y, k);
+            k += k_stride;
+        }
+        i += i_stride;
+    }
+}
+
+__global__ void pack_z_slice_kernel(long3 lengths, data_t *unpacked, data_t *packed, ind_t z) {
+    int i = blockDim.y * blockIdx.y + threadIdx.y, i_stride = gridDim.y * blockDim.y;
+    int j = blockDim.x * blockIdx.x + threadIdx.x, j_stride = gridDim.x * blockDim.x;
+    while (i < lengths.x) {
+        while (j < lengths.y) {
+            ELT_REAL(packed, 0, lengths.y, 0, i, j) = CU_ELT(unpacked, lengths, i, j, z);
+            j += j_stride;
+        }
+        i += i_stride;
+    }
+}
+
+__global__ void unpack_x_slice_kernel(long3 lengths, data_t *unpacked, data_t *packed, ind_t x) {
+    int j = blockDim.y * blockIdx.y + threadIdx.y, j_stride = gridDim.y * blockDim.y;
+    int k = blockDim.x * blockIdx.x + threadIdx.x, k_stride = gridDim.x * blockDim.x;
+    while (j < lengths.y) {
+        while (k < lengths.z) {
+            CU_ELT(unpacked, lengths, x, j, k) = ELT_REAL(packed, 0, lengths.z, 0, j, k);
+            k += k_stride;
+        }
+        j += j_stride;
+    }
+}
+
+__global__ void unpack_y_slice_kernel(long3 lengths, data_t *unpacked, data_t *packed, ind_t y) {
+    int i = blockDim.y * blockIdx.y + threadIdx.y, i_stride = gridDim.y * blockDim.y;
+    int k = blockDim.x * blockIdx.x + threadIdx.x, k_stride = gridDim.x * blockDim.x;
+    while (i < lengths.x) {
+        while (k < lengths.z) {
+            CU_ELT(unpacked, lengths, i, y, k) = ELT_REAL(packed, 0, lengths.z, 0, i, k);
+            k += k_stride;
+        }
+        i += i_stride;
+    }
+}
+
+__global__ void unpack_z_slice_kernel(long3 lengths, data_t *unpacked, data_t *packed, ind_t z) {
+    int i = blockDim.y * blockIdx.y + threadIdx.y, i_stride = gridDim.y * blockDim.y;
+    int j = blockDim.x * blockIdx.x + threadIdx.x, j_stride = gridDim.x * blockDim.x;
+    while (i < lengths.x) {
+        while (j < lengths.y) {
+            CU_ELT(unpacked, lengths, i, j, z) = ELT_REAL(packed, 0, lengths.y, 0, i, j);
+            j += j_stride;
+        }
+        i += i_stride;
+    }
+}
+
 __global__ void compute_generic_layer_kernel(data_t L, data_t tau, data_t h, ind_t N,
                                              long3 begins, long3 lengths, data_t *cur, data_t *prev_next) {
     int i = blockDim.z * blockIdx.z + threadIdx.z, i_stride = gridDim.z * blockDim.z;
@@ -175,11 +247,75 @@ __global__ void diff_with_ref_kernel(data_t L, data_t tau, data_t h, ind_t N, in
 }
 
 
+// Pack a slice along X axis into a contiguous array and copy it to the host. Async!
+void cuda_pack_x_slice(struct task_spec *task, data_t *unpacked, data_t *packed_host, data_t *packed_device, ind_t x) {
+    long3 lengths = {task->lengths[0], task->lengths[1], task->lengths[2]};
+    dim3 block_dims(task->block_dims_2d[1], task->block_dims_2d[0]);
+    dim3 grid_dims(unsigned(task->lengths[2] + block_dims.x - 1) / block_dims.x,
+                   unsigned(task->lengths[1] + block_dims.y - 1) / block_dims.y);
+
+    pack_x_slice_kernel<<<grid_dims, block_dims>>>(lengths, unpacked, packed_device, x);
+    CSC(cudaMemcpyAsync(packed_host, packed_device, task->lengths[1] * task->lengths[2] * sizeof(data_t), cudaMemcpyDeviceToHost));
+}
+
+// Pack a slice along Y axis into a contiguous array and copy it to the host. Async!
+void cuda_pack_y_slice(struct task_spec *task, data_t *unpacked, data_t *packed_host, data_t *packed_device, ind_t y) {
+    long3 lengths = {task->lengths[0], task->lengths[1], task->lengths[2]};
+    dim3 block_dims(task->block_dims_2d[1], task->block_dims_2d[0]);
+    dim3 grid_dims(unsigned(task->lengths[2] + block_dims.x - 1) / block_dims.x,
+                   unsigned(task->lengths[0] + block_dims.y - 1) / block_dims.y);
+
+    pack_y_slice_kernel<<<grid_dims, block_dims>>>(lengths, unpacked, packed_device, y);
+    CSC(cudaMemcpyAsync(packed_host, packed_device, task->lengths[0] * task->lengths[2] * sizeof(data_t), cudaMemcpyDeviceToHost));
+}
+
+// Pack a slice along Z axis into a contiguous array and copy it to the host. Async!
+void cuda_pack_z_slice(struct task_spec *task, data_t *unpacked, data_t *packed_host, data_t *packed_device, ind_t z) {
+    long3 lengths = {task->lengths[0], task->lengths[1], task->lengths[2]};
+    dim3 block_dims(task->block_dims_2d[1], task->block_dims_2d[0]);
+    dim3 grid_dims(unsigned(task->lengths[1] + block_dims.x - 1) / block_dims.x,
+                   unsigned(task->lengths[0] + block_dims.y - 1) / block_dims.y);
+
+    pack_z_slice_kernel<<<grid_dims, block_dims>>>(lengths, unpacked, packed_device, z);
+    CSC(cudaMemcpyAsync(packed_host, packed_device, task->lengths[0] * task->lengths[1] * sizeof(data_t), cudaMemcpyDeviceToHost));
+}
+
+// Unpack a slice along X axis from a contiguous array after copying copy it to the device. Async!
+void cuda_unpack_x_slice(struct task_spec *task, data_t *unpacked, data_t *packed_host, data_t *packed_device, ind_t x) {
+    long3 lengths = {task->lengths[0], task->lengths[1], task->lengths[2]};
+    dim3 block_dims(task->block_dims_2d[1], task->block_dims_2d[0]);
+    dim3 grid_dims(unsigned(task->lengths[2] + block_dims.x - 1) / block_dims.x,
+                   unsigned(task->lengths[1] + block_dims.y - 1) / block_dims.y);
+
+    CSC(cudaMemcpyAsync(packed_device, packed_host, task->lengths[1] * task->lengths[2] * sizeof(data_t), cudaMemcpyHostToDevice));
+    unpack_x_slice_kernel<<<grid_dims, block_dims>>>(lengths, unpacked, packed_device, x);
+}
+
+// Unpack a slice along Y axis from a contiguous array after copying copy it to the device. Async!
+void cuda_unpack_y_slice(struct task_spec *task, data_t *unpacked, data_t *packed_host, data_t *packed_device, ind_t y) {
+    long3 lengths = {task->lengths[0], task->lengths[1], task->lengths[2]};
+    dim3 block_dims(task->block_dims_2d[1], task->block_dims_2d[0]);
+    dim3 grid_dims(unsigned(task->lengths[2] + block_dims.x - 1) / block_dims.x,
+                   unsigned(task->lengths[0] + block_dims.y - 1) / block_dims.y);
+
+    CSC(cudaMemcpyAsync(packed_device, packed_host, task->lengths[0] * task->lengths[2] * sizeof(data_t), cudaMemcpyHostToDevice));
+    unpack_y_slice_kernel<<<grid_dims, block_dims>>>(lengths, unpacked, packed_device, y);
+}
+
+// Unpack a slice along Z axis from a contiguous array after copying it to the device. Async!
+void cuda_unpack_z_slice(struct task_spec *task, data_t *unpacked, data_t *packed_host, data_t *packed_device, ind_t z) {
+    long3 lengths = {task->lengths[0], task->lengths[1], task->lengths[2]};
+    dim3 block_dims(task->block_dims_2d[1], task->block_dims_2d[0]);
+    dim3 grid_dims(unsigned(task->lengths[1] + block_dims.x - 1) / block_dims.x,
+                   unsigned(task->lengths[0] + block_dims.y - 1) / block_dims.y);
+
+    CSC(cudaMemcpyAsync(packed_device, packed_host, task->lengths[0] * task->lengths[1] * sizeof(data_t), cudaMemcpyHostToDevice));
+    unpack_z_slice_kernel<<<grid_dims, block_dims>>>(lengths, unpacked, packed_device, z);
+}
+
 // Compute the second or latter time layer
 void cuda_compute_generic_layer(struct task_spec *task,
-                                data_t *host_cur, data_t *device_cur,
-                                data_t *host_prev_next, data_t *device_prev_next,
-                                struct time_stat *timings) {
+                                data_t *device_cur, data_t *device_prev_next, struct time_stat *timings) {
     ind_t N = task->N;
     data_t tau = task->tau, L = task->L, h = L / N;
     long3 begins = {task->begins[0], task->begins[1], task->begins[2]},
@@ -187,38 +323,25 @@ void cuda_compute_generic_layer(struct task_spec *task,
     dim3 grid_dims(task->grid_dims[2], task->grid_dims[1], task->grid_dims[0]);
     dim3 block_dims(task->block_dims[2], task->block_dims[1], task->block_dims[0]);
 
-    cudaEvent_t events[4];
-    for (int i = 0; i < 4; ++i)
-        CSC(cudaEventCreate(&events[i]));
-
-    CSC(cudaEventRecord(events[0]));
-    CSC(cudaMemcpy(device_cur, host_cur, task->area_size, cudaMemcpyHostToDevice));
-    CSC(cudaMemcpy(device_prev_next, host_prev_next, task->area_size, cudaMemcpyHostToDevice));
+    cudaEvent_t start, stop;
+    CSC(cudaEventCreate(&start));
+    CSC(cudaEventCreate(&stop));
     
-    CSC(cudaEventRecord(events[1]));
+    CSC(cudaEventRecord(start));
     compute_generic_layer_kernel<<<grid_dims, block_dims>>>(L, tau, h, N, begins, lengths, device_cur, device_prev_next);
+    CSC(cudaEventRecord(stop));
+    CSC(cudaEventSynchronize(stop));
+    CSC(cudaGetLastError());
 
-    CSC(cudaEventRecord(events[2]));
-    // cudaEventSynchronize(stop);
-    // CSC(cudaGetLastError());
-    CSC(cudaMemcpy(host_prev_next, device_prev_next, task->area_size, cudaMemcpyDeviceToHost));
-    
-    CSC(cudaEventRecord(events[3]));
-    CSC(cudaEventSynchronize(events[3]));
-    CSC(cudaEventElapsedTime(&timings->copy_to_device, events[0], events[1]));
-    CSC(cudaEventElapsedTime(&timings->kernel, events[1], events[2]));
-    CSC(cudaEventElapsedTime(&timings->copy_to_host, events[2], events[3]));
-    timings->copy_to_device /= 1000;
+    CSC(cudaEventElapsedTime(&timings->kernel, start, stop));
     timings->kernel /= 1000;
-    timings->copy_to_host /= 1000;
-    for (int i = 0; i < 4; ++i)
-        CSC(cudaEventDestroy(events[i]));
+    CSC(cudaEventDestroy(stop));
+    CSC(cudaEventDestroy(start));
 }
 
 // Compute the first time layer. Huge copy&paste from compute_generic_layer()
 void cuda_compute_layer_t_1(struct task_spec *task,
-                            data_t *host_t_0, data_t *device_t_0, data_t *host_t_1, data_t *device_t_1,
-                            struct time_stat *timings) {
+                            data_t *device_t_0, data_t *device_t_1, struct time_stat *timings) {
     ind_t N = task->N;
     data_t tau = task->tau, L = task->L, h = L / N;
     long3 begins = {task->begins[0], task->begins[1], task->begins[2]},
@@ -226,35 +349,24 @@ void cuda_compute_layer_t_1(struct task_spec *task,
     dim3 grid_dims(task->grid_dims[2], task->grid_dims[1], task->grid_dims[0]);
     dim3 block_dims(task->block_dims[2], task->block_dims[1], task->block_dims[0]);
 
-    cudaEvent_t events[4];
-    for (int i = 0; i < 4; ++i)
-        CSC(cudaEventCreate(&events[i]));
+    cudaEvent_t start, stop;
+    CSC(cudaEventCreate(&start));
+    CSC(cudaEventCreate(&stop));
 
-    CSC(cudaEventRecord(events[0]));
-    CSC(cudaMemcpy(device_t_0, host_t_0, task->area_size, cudaMemcpyHostToDevice));
-
-    CSC(cudaEventRecord(events[1]));
+    CSC(cudaEventRecord(start));
     compute_layer_t_1_kernel<<<grid_dims, block_dims>>>(L, tau, h, N, begins, lengths, device_t_1, device_t_0);
+    CSC(cudaEventRecord(stop));
+    CSC(cudaEventSynchronize(stop));
+    CSC(cudaGetLastError());
 
-    CSC(cudaEventRecord(events[2]));
-    // cudaEventSynchronize(stop);
-    // CSC(cudaGetLastError());
-    CSC(cudaMemcpy(host_t_1, device_t_1, task->area_size, cudaMemcpyDeviceToHost));
-
-    CSC(cudaEventRecord(events[3]));
-    CSC(cudaEventSynchronize(events[3]));
-    CSC(cudaEventElapsedTime(&timings->copy_to_device, events[0], events[1]));
-    CSC(cudaEventElapsedTime(&timings->kernel, events[1], events[2]));
-    CSC(cudaEventElapsedTime(&timings->copy_to_host, events[2], events[3]));
-    timings->copy_to_device /= 1000;
+    CSC(cudaEventElapsedTime(&timings->kernel, start, stop));
     timings->kernel /= 1000;
-    timings->copy_to_host /= 1000;
-    for (int i = 0; i < 4; ++i)
-        CSC(cudaEventDestroy(events[i]));
+    CSC(cudaEventDestroy(stop));
+    CSC(cudaEventDestroy(start));
 }
 
 // Compute the zero'th time layer
-void cuda_compute_layer_t_0(struct task_spec *task, data_t *host_t_0, data_t *device_t_0, struct time_stat *timings) {
+void cuda_compute_layer_t_0(struct task_spec *task, data_t *device_t_0, struct time_stat *timings) {
     ind_t N = task->N;
     data_t L = task->L, h = L / N;
     long3 begins = {task->begins[0], task->begins[1], task->begins[2]},
@@ -262,27 +374,20 @@ void cuda_compute_layer_t_0(struct task_spec *task, data_t *host_t_0, data_t *de
     dim3 grid_dims(task->grid_dims[2], task->grid_dims[1], task->grid_dims[0]);
     dim3 block_dims(task->block_dims[2], task->block_dims[1], task->block_dims[0]);
 
-    cudaEvent_t events[3];
-    for (int i = 0; i < 3; ++i)
-        CSC(cudaEventCreate(&events[i]));
+    cudaEvent_t start, stop;
+    CSC(cudaEventCreate(&start));
+    CSC(cudaEventCreate(&stop));
 
-    CSC(cudaEventRecord(events[0]));
+    CSC(cudaEventRecord(start));
     compute_layer_t_0_kernel<<<grid_dims, block_dims>>>(L, h, begins, lengths, device_t_0);
+    CSC(cudaEventRecord(stop));
+    CSC(cudaEventSynchronize(stop));
+    CSC(cudaGetLastError());
 
-    CSC(cudaEventRecord(events[1]));
-    // cudaEventSynchronize(stop);
-    // CSC(cudaGetLastError());
-    CSC(cudaMemcpy(host_t_0, device_t_0, task->area_size, cudaMemcpyDeviceToHost));
-
-    CSC(cudaEventRecord(events[2]));
-    CSC(cudaEventSynchronize(events[2]));
-    timings->copy_to_device = 0.0f;
-    CSC(cudaEventElapsedTime(&timings->kernel, events[0], events[1]));
-    CSC(cudaEventElapsedTime(&timings->copy_to_host, events[1], events[2]));
+    CSC(cudaEventElapsedTime(&timings->kernel, start, stop));
     timings->kernel /= 1000;
-    timings->copy_to_host /= 1000;
-    for (int i = 0; i < 3; ++i)
-        CSC(cudaEventDestroy(events[i]));
+    CSC(cudaEventDestroy(stop));
+    CSC(cudaEventDestroy(start));
 }
 
 // returns sum in place of mean
@@ -308,6 +413,10 @@ struct diff_data_t cuda_diff_with_ref(struct task_spec *task, data_t *computed, 
 
     // return sum in place of mean
     return {max, sum};
+}
+
+void cuda_device_synchronize(void) {
+    CSC(cudaDeviceSynchronize());
 }
 
 void *cuda_malloc(size_t size) {

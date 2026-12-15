@@ -15,7 +15,7 @@ SCRIPTS_DIR=$1
 RESULTS_DIR=$2
 mkdir -p $SCRIPTS_DIR
 mkdir -p $RESULTS_DIR
-for N in 128 256 512 1024 1250; do
+for N in 128 256 512 1024 1100; do
     for L in 1 pi; do
         while read -r PROCS GPUS; do  # GPUs: per node; nodes = procs / gpus
             FILE=$SCRIPTS_DIR'/sub_'$N'_'$L'_'$PROCS'_'$GPUS'.lsf'
