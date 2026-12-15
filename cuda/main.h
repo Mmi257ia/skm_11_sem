@@ -37,6 +37,7 @@ struct task_spec {
     // below is for convenience
     size_t area_size;                       // allocated arrays size (in bytes)
     unsigned block_dims[3], grid_dims[3];   // kernel launch parameters
+    unsigned block_dims_2d[2];              // 2d (pack/unpack) kernel launch parameters
 };
 
 
@@ -68,7 +69,7 @@ struct diff_data_t {
 
 
 struct time_stat {
-    float communication, copy_to_device, kernel, copy_to_host, total;
+    float copy_from_device, communication, copy_to_device, kernel, total;
 };
 
 
@@ -84,21 +85,37 @@ void mpi_abort(int errcode);
 
 // CUDA functions
 EXTERN_C
-void cuda_compute_generic_layer(struct task_spec *task,
-                                data_t *host_cur, data_t *device_cur,
-                                data_t *host_prev_next, data_t *device_prev_next,
-                                struct time_stat *timings);
+void cuda_pack_x_slice(struct task_spec *task, data_t *unpacked, data_t *packed_host, data_t *packed_device, ind_t x);
 
 EXTERN_C
-void cuda_compute_layer_t_1(struct task_spec *task,
-                            data_t *host_t_0, data_t *device_t_0, data_t *host_t_1, data_t *device_t_1,
-                            struct time_stat *timings);
+void cuda_pack_y_slice(struct task_spec *task, data_t *unpacked, data_t *packed_host, data_t *packed_device, ind_t y);
 
 EXTERN_C
-void cuda_compute_layer_t_0(struct task_spec *task, data_t *host_t_0, data_t *device_t_0, struct time_stat *timings);
+void cuda_pack_z_slice(struct task_spec *task, data_t *unpacked, data_t *packed_host, data_t *packed_device, ind_t z);
+
+EXTERN_C
+void cuda_unpack_x_slice(struct task_spec *task, data_t *unpacked, data_t *packed_host, data_t *packed_device, ind_t x);
+
+EXTERN_C
+void cuda_unpack_y_slice(struct task_spec *task, data_t *unpacked, data_t *packed_host, data_t *packed_device, ind_t y);
+
+EXTERN_C
+void cuda_unpack_z_slice(struct task_spec *task, data_t *unpacked, data_t *packed_host, data_t *packed_device, ind_t z);
+
+EXTERN_C
+void cuda_compute_generic_layer(struct task_spec *task, data_t *device_cur, data_t *device_prev_next, struct time_stat *timings);
+
+EXTERN_C
+void cuda_compute_layer_t_1(struct task_spec *task, data_t *device_t_0, data_t *device_t_1, struct time_stat *timings);
+
+EXTERN_C
+void cuda_compute_layer_t_0(struct task_spec *task, data_t *device_t_0, struct time_stat *timings);
 
 EXTERN_C
 struct diff_data_t cuda_diff_with_ref(struct task_spec *task, data_t *computed, data_t *diffs_buf, int n);
+
+EXTERN_C
+void cuda_device_synchronize();
 
 EXTERN_C
 void *cuda_malloc(size_t size);
