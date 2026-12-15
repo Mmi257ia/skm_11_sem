@@ -343,3 +343,7 @@ int main(int argc, char *argv[]) {
     MPI_Finalize();
     return 0;
 }
+
+void mpi_abort(int errcode) {
+    MPI_Abort(MPI_COMM_WORLD, errcode);
+}

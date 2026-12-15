@@ -75,7 +75,8 @@ do {											                    \
 	if (__res != cudaSuccess) {							            \
 		fprintf(stderr, "ERROR in %s:%d. Message: %s\n",			\
 				__FILE__, __LINE__, cudaGetErrorString(__res));		\
-		exit(0);								                    \
+        cudaDeviceReset();                                          \
+		mpi_abort(1);   						                    \
 	}										                        \
 } while (0)
 
@@ -388,6 +389,7 @@ void select_gpu(int pid) {
     if (__res != cudaSuccess) {
         fprintf(stderr, "ERROR in %s:%d. Pid %d. Message: %s\n",
                 __FILE__, __LINE__, pid, cudaGetErrorString(__res));
-        exit(0);
+        cudaDeviceReset();
+        mpi_abort(1);
     }
 }

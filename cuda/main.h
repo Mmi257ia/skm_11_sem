@@ -72,13 +72,17 @@ struct time_stat {
 };
 
 
-// CUDA functions
 #ifdef __cplusplus
 #define EXTERN_C extern "C"
 #else
 #define EXTERN_C
 #endif
 
+EXTERN_C
+void mpi_abort(int errcode);
+
+
+// CUDA functions
 EXTERN_C
 void cuda_compute_generic_layer(struct task_spec *task,
                                 data_t *host_cur, data_t *device_cur,
