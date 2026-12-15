@@ -2,6 +2,7 @@
 #include <stdlib.h>
 #include <stdio.h>
 #include <string.h>
+#include <unistd.h>
 #include <math.h>
 #include <mpi.h>
 
@@ -272,8 +273,12 @@ int main(int argc, char *argv[]) {
         comm_data.recv_bufs[2*i + 1] = (data_t *)malloc(length * sizeof(data_t));
     }
 
-    int lag = 10; // seconds
-    cuda_init(pid, lag);
+    select_gpu(pid);
+    
+    // Initialize context
+    int lag = 5; // seconds
+    sleep(lag);
+    cuda_free(0);
 
     // Since calculation of the i,j,k,(t+1) element uses only i,j,k from (t-1)'th layer,
     // we can just write the "next" layer (t+1) in place of "prev" (t-1).

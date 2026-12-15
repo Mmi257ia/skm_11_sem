@@ -360,7 +360,7 @@ static int get_gpu_numa_node(int device) {
     return numa_node;
 }
 
-void cuda_init(int pid, int lag) {
+void select_gpu(int pid) {
     int cpu_numa = get_cpu_numa_node();
     int num_devices;
     CSC(cudaGetDeviceCount(&num_devices));
@@ -383,8 +383,11 @@ void cuda_init(int pid, int lag) {
     gethostname(hostname, sizeof(hostname));
     fprintf(stderr, "pid %d, hostname %s, CPU %d, CPU NUMA node %d, GPU NUMA node %d, "
                     "selected device %d\n", pid, hostname, sched_getcpu(), cpu_numa, gpu_numa, selected_gpu);
-
-    // Initialize context
-    sleep(lag);
-    CSC(cudaFree(0));
+    
+    cudaError_t __res = cudaFree(0);
+    if (__res != cudaSuccess) {
+        fprintf(stderr, "ERROR in %s:%d. Pid %d. Message: %s\n",
+                __FILE__, __LINE__, pid, cudaGetErrorString(__res));
+        exit(0);
+    }
 }
