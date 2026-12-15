@@ -110,6 +110,6 @@ void cuda_free_host(void *ptr);
 
 // Choose a GPU on the same NUMA node and initialize context
 EXTERN_C
-void cuda_init(int pid);
+void cuda_init(int pid, int lag);
 
 #endif // MAIN_H

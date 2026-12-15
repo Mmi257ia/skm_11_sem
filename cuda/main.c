@@ -272,7 +272,8 @@ int main(int argc, char *argv[]) {
         comm_data.recv_bufs[2*i + 1] = (data_t *)malloc(length * sizeof(data_t));
     }
 
-    cuda_init(pid);
+    int lag = 10; // seconds
+    cuda_init(pid, lag);
 
     // Since calculation of the i,j,k,(t+1) element uses only i,j,k from (t-1)'th layer,
     // we can just write the "next" layer (t+1) in place of "prev" (t-1).
@@ -284,7 +285,7 @@ int main(int argc, char *argv[]) {
     device_arrays[0] = (data_t *)cuda_malloc(task.area_size);
     device_arrays[1] = (data_t *)cuda_malloc(task.area_size);
 
-    double init_time = MPI_Wtime() - init_start_timestamp;
+    double init_time = MPI_Wtime() - init_start_timestamp - lag;
     if (json)
         ONCE(printf("{\"processes\": %d, \"N\": %lu, \"L\": %lf, \"tau\": %lf, \"init_time\": %lf, \"measurements\": [\n",
                     processes, task.N, task.L, task.tau, init_time));

@@ -360,7 +360,7 @@ static int get_gpu_numa_node(int device) {
     return numa_node;
 }
 
-void cuda_init(int pid) {
+void cuda_init(int pid, int lag) {
     int cpu_numa = get_cpu_numa_node();
     int num_devices;
     CSC(cudaGetDeviceCount(&num_devices));
@@ -385,5 +385,6 @@ void cuda_init(int pid) {
                     "selected device %d\n", pid, hostname, sched_getcpu(), cpu_numa, gpu_numa, selected_gpu);
 
     // Initialize context
+    sleep(lag);
     CSC(cudaFree(0));
 }
