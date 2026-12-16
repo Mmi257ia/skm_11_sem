@@ -24,7 +24,7 @@ def get_content(results_paths: Iterable[Path]):
             sum_stages_time = [0, 0, 0, 0]
             max_diff = max(map(lambda x: x['diff'], meas))
             for layer in meas:
-                stages_time = layer.get('stages_time', [0, 0, layer['time'], 0])
+                stages_time = layer.get('stages_time', [0, 0, 0, layer['time']])
                 for i in range(len(sum_stages_time)):
                     sum_stages_time[i] += stages_time[i]
             content[entry['N']][str(entry['L'])][entry.get('processes', SEQUENTIAL_PROCESSES)] = \
@@ -56,22 +56,20 @@ import numpy as np
 x = sorted(cuda_results)
 speedup_1 = [cuda_results[N]['1.0'][0][0] / cuda_results[N]['1.0'][1][0] for N in x]
 speedup_2 = [cuda_results[N]['1.0'][0][0] / cuda_results[N]['1.0'][2][0] for N in x]
-speedup_4 = [cuda_results[N]['1.0'][0][0] / cuda_results[N]['1.0'][4][0] for N in x]
 
 fig, ax = plt.subplots(figsize=(10, 6))
 ax.grid()
 ax.set_xticks(x)
 ax.plot(x, speedup_1, label='1 GPU')
 ax.plot(x, speedup_2, label='2 GPU')
-ax.plot(x, speedup_4, label=r'$2 \times 2$ GPU')
 ax.set_xlabel('Размер сетки ($N$)')
 ax.set_ylabel('Ускорение')
 ax.legend()
 plt.show()
 
 groups = x
-series = ['1 GPU', '2 GPU', '4 GPU']
-parts  = ['Инициализация', 'Обмен', r'Хост $\rightarrow$ устройство', 'Вычисления', r'Устройство $\rightarrow$ хост', 'Завершение']
+series = ['1 GPU', '2 GPU']
+parts  = ['Инициализация', r'Устройство $\rightarrow$ хост', 'Обмен', r'Хост $\rightarrow$ устройство', 'Вычисления', 'Завершение']
 
 # data[series][part] = [value of group 1, group 2, group 3, ...]
 data = {
@@ -79,7 +77,7 @@ data = {
         [cuda_results[N]['1.0'][ngpu][2] for N in x],
         *([cuda_results[N]['1.0'][ngpu][1][i] for N in x] for i in range(4)),
         [cuda_results[N]['1.0'][ngpu][3] for N in x],
-    ] for ngpu in (1, 2, 4)
+    ] for ngpu in (1, 2)
 }
 
 n_groups = len(groups)
@@ -92,8 +90,8 @@ part_colors = ['#4C72B0', '#DD8452', '#55A868', '#C44E52', '#8172B3', '#937860']
 
 fig, ax = plt.subplots(figsize=(10, 6))
 ax.set_axisbelow(True)
-ax.yaxis.set_major_locator(MultipleLocator(5))
-ax.yaxis.set_minor_locator(MultipleLocator(1))
+ax.yaxis.set_major_locator(MultipleLocator(0.5))
+ax.yaxis.set_minor_locator(MultipleLocator(0.1))
 ax.grid(axis='y', alpha=0.6, color='gray')
 ax.grid(which='minor', axis='y', alpha=0.4, color='gray')
 
@@ -113,7 +111,7 @@ for s_idx, s in enumerate(series):
 ax.set_xticks(x)
 ax.set_xticklabels(groups)
 ax.set_ylabel('Время, сек.')
-ax.set_title('Поэтапное распределение времени выполнения программ на GPU')
+# ax.set_title('Поэтапное распределение времени выполнения программ на GPU')
 
 ax.legend(title='Этапы', loc='upper left')
 
