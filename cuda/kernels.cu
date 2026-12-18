@@ -87,8 +87,8 @@ do {											                    \
 
 __global__ void pack_x_slice_kernel(long3 lengths, data_t *unpacked, data_t *packed, ind_t x) {
     int j = blockDim.y * blockIdx.y + threadIdx.y, j_stride = gridDim.y * blockDim.y;
-    int k = blockDim.x * blockIdx.x + threadIdx.x, k_stride = gridDim.x * blockDim.x;
     while (j < lengths.y) {
+        int k = blockDim.x * blockIdx.x + threadIdx.x, k_stride = gridDim.x * blockDim.x;
         while (k < lengths.z) {
             ELT_REAL(packed, 0, lengths.z, 0, j, k) = CU_ELT(unpacked, lengths, x, j, k);
             k += k_stride;
@@ -99,8 +99,8 @@ __global__ void pack_x_slice_kernel(long3 lengths, data_t *unpacked, data_t *pac
 
 __global__ void pack_y_slice_kernel(long3 lengths, data_t *unpacked, data_t *packed, ind_t y) {
     int i = blockDim.y * blockIdx.y + threadIdx.y, i_stride = gridDim.y * blockDim.y;
-    int k = blockDim.x * blockIdx.x + threadIdx.x, k_stride = gridDim.x * blockDim.x;
     while (i < lengths.x) {
+        int k = blockDim.x * blockIdx.x + threadIdx.x, k_stride = gridDim.x * blockDim.x;
         while (k < lengths.z) {
             ELT_REAL(packed, 0, lengths.z, 0, i, k) = CU_ELT(unpacked, lengths, i, y, k);
             k += k_stride;
@@ -111,8 +111,8 @@ __global__ void pack_y_slice_kernel(long3 lengths, data_t *unpacked, data_t *pac
 
 __global__ void pack_z_slice_kernel(long3 lengths, data_t *unpacked, data_t *packed, ind_t z) {
     int i = blockDim.y * blockIdx.y + threadIdx.y, i_stride = gridDim.y * blockDim.y;
-    int j = blockDim.x * blockIdx.x + threadIdx.x, j_stride = gridDim.x * blockDim.x;
     while (i < lengths.x) {
+        int j = blockDim.x * blockIdx.x + threadIdx.x, j_stride = gridDim.x * blockDim.x;
         while (j < lengths.y) {
             ELT_REAL(packed, 0, lengths.y, 0, i, j) = CU_ELT(unpacked, lengths, i, j, z);
             j += j_stride;
@@ -123,8 +123,8 @@ __global__ void pack_z_slice_kernel(long3 lengths, data_t *unpacked, data_t *pac
 
 __global__ void unpack_x_slice_kernel(long3 lengths, data_t *unpacked, data_t *packed, ind_t x) {
     int j = blockDim.y * blockIdx.y + threadIdx.y, j_stride = gridDim.y * blockDim.y;
-    int k = blockDim.x * blockIdx.x + threadIdx.x, k_stride = gridDim.x * blockDim.x;
     while (j < lengths.y) {
+        int k = blockDim.x * blockIdx.x + threadIdx.x, k_stride = gridDim.x * blockDim.x;
         while (k < lengths.z) {
             CU_ELT(unpacked, lengths, x, j, k) = ELT_REAL(packed, 0, lengths.z, 0, j, k);
             k += k_stride;
@@ -135,8 +135,8 @@ __global__ void unpack_x_slice_kernel(long3 lengths, data_t *unpacked, data_t *p
 
 __global__ void unpack_y_slice_kernel(long3 lengths, data_t *unpacked, data_t *packed, ind_t y) {
     int i = blockDim.y * blockIdx.y + threadIdx.y, i_stride = gridDim.y * blockDim.y;
-    int k = blockDim.x * blockIdx.x + threadIdx.x, k_stride = gridDim.x * blockDim.x;
     while (i < lengths.x) {
+        int k = blockDim.x * blockIdx.x + threadIdx.x, k_stride = gridDim.x * blockDim.x;
         while (k < lengths.z) {
             CU_ELT(unpacked, lengths, i, y, k) = ELT_REAL(packed, 0, lengths.z, 0, i, k);
             k += k_stride;
@@ -147,8 +147,8 @@ __global__ void unpack_y_slice_kernel(long3 lengths, data_t *unpacked, data_t *p
 
 __global__ void unpack_z_slice_kernel(long3 lengths, data_t *unpacked, data_t *packed, ind_t z) {
     int i = blockDim.y * blockIdx.y + threadIdx.y, i_stride = gridDim.y * blockDim.y;
-    int j = blockDim.x * blockIdx.x + threadIdx.x, j_stride = gridDim.x * blockDim.x;
     while (i < lengths.x) {
+        int j = blockDim.x * blockIdx.x + threadIdx.x, j_stride = gridDim.x * blockDim.x;
         while (j < lengths.y) {
             CU_ELT(unpacked, lengths, i, j, z) = ELT_REAL(packed, 0, lengths.y, 0, i, j);
             j += j_stride;
@@ -160,10 +160,10 @@ __global__ void unpack_z_slice_kernel(long3 lengths, data_t *unpacked, data_t *p
 __global__ void compute_generic_layer_kernel(data_t L, data_t tau, data_t h, ind_t N,
                                              long3 begins, long3 lengths, data_t *cur, data_t *prev_next) {
     int i = blockDim.z * blockIdx.z + threadIdx.z, i_stride = gridDim.z * blockDim.z;
-    int j = blockDim.y * blockIdx.y + threadIdx.y, j_stride = gridDim.y * blockDim.y;
-    int k = blockDim.x * blockIdx.x + threadIdx.x, k_stride = gridDim.x * blockDim.x;
     while (i < lengths.x) {
+        int j = blockDim.y * blockIdx.y + threadIdx.y, j_stride = gridDim.y * blockDim.y;
         while (j < lengths.y) {
+            int k = blockDim.x * blockIdx.x + threadIdx.x, k_stride = gridDim.x * blockDim.x;
             while (k < lengths.z) {
                 ind_t k_coord = begins.z + k;
                 data_t value = (k_coord == 0 || k_coord == N) ? C(0.0) :
@@ -184,10 +184,10 @@ __global__ void compute_generic_layer_kernel(data_t L, data_t tau, data_t h, ind
 __global__ void compute_layer_t_1_kernel(data_t L, data_t tau, data_t h, ind_t N,
                                          long3 begins, long3 lengths, data_t *t_1, data_t *t_0) {
     int i = blockDim.z * blockIdx.z + threadIdx.z, i_stride = gridDim.z * blockDim.z;
-    int j = blockDim.y * blockIdx.y + threadIdx.y, j_stride = gridDim.y * blockDim.y;
-    int k = blockDim.x * blockIdx.x + threadIdx.x, k_stride = gridDim.x * blockDim.x;
     while (i < lengths.x) {
+        int j = blockDim.y * blockIdx.y + threadIdx.y, j_stride = gridDim.y * blockDim.y;
         while (j < lengths.y) {
+            int k = blockDim.x * blockIdx.x + threadIdx.x, k_stride = gridDim.x * blockDim.x;
             while (k < lengths.z) {
                 ind_t k_coord = begins.z + k;
                 data_t value = (k_coord == 0 || k_coord == N) ? C(0.0) :
@@ -206,10 +206,10 @@ __global__ void compute_layer_t_1_kernel(data_t L, data_t tau, data_t h, ind_t N
 
 __global__ void compute_layer_t_0_kernel(data_t L, data_t h, long3 begins, long3 lengths, data_t *t_0) {
     int i = blockDim.z * blockIdx.z + threadIdx.z, i_stride = gridDim.z * blockDim.z;
-    int j = blockDim.y * blockIdx.y + threadIdx.y, j_stride = gridDim.y * blockDim.y;
-    int k = blockDim.x * blockIdx.x + threadIdx.x, k_stride = gridDim.x * blockDim.x;
     while (i < lengths.x) {
+        int j = blockDim.y * blockIdx.y + threadIdx.y, j_stride = gridDim.y * blockDim.y;
         while (j < lengths.y) {
+            int k = blockDim.x * blockIdx.x + threadIdx.x, k_stride = gridDim.x * blockDim.x;
             while (k < lengths.z) {
                 ind_t i_coord = begins.x + i;
                 ind_t j_coord = begins.y + j;
@@ -226,10 +226,10 @@ __global__ void compute_layer_t_0_kernel(data_t L, data_t h, long3 begins, long3
 __global__ void diff_with_ref_kernel(data_t L, data_t tau, data_t h, ind_t N, int n,
                                      long3 begins, long3 lengths, data_t *computed, data_t *diffs) {
     int i = blockDim.z * blockIdx.z + threadIdx.z, i_stride = gridDim.z * blockDim.z;
-    int j = blockDim.y * blockIdx.y + threadIdx.y, j_stride = gridDim.y * blockDim.y;
-    int k = blockDim.x * blockIdx.x + threadIdx.x, k_stride = gridDim.x * blockDim.x;
     while (i < lengths.x) {
+        int j = blockDim.y * blockIdx.y + threadIdx.y, j_stride = gridDim.y * blockDim.y;
         while (j < lengths.y) {
+            int k = blockDim.x * blockIdx.x + threadIdx.x, k_stride = gridDim.x * blockDim.x;
             while (k < lengths.z) {
                 ind_t i_coord = begins.x + i;
                 ind_t j_coord = begins.y + j;
