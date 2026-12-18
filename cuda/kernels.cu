@@ -493,12 +493,4 @@ void select_gpu(int pid) {
     gethostname(hostname, sizeof(hostname));
     fprintf(stderr, "pid %d, hostname %s, CPU %d, CPU NUMA node %d, GPU NUMA node %d, "
                     "selected device %d\n", pid, hostname, sched_getcpu(), cpu_numa, gpu_numa, selected_gpu);
-    
-    cudaError_t __res = cudaFree(0);
-    if (__res != cudaSuccess) {
-        fprintf(stderr, "ERROR in %s:%d. Pid %d. Message: %s\n",
-                __FILE__, __LINE__, pid, cudaGetErrorString(__res));
-        cudaDeviceReset();
-        mpi_abort(1);
-    }
 }
