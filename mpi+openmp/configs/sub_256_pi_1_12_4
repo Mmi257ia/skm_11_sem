@@ -1,0 +1,11 @@
+#!/bin/sh
+#SBATCH -p high
+#SBATCH --nodes=1
+#SBATCH --ntasks-per-node=12
+#SBATCH --cpus-per-task=4
+#SBATCH --threads-per-core=1
+#SBATCH --hint=nomultithread
+export OMP_NUM_THREADS=$SLURM_CPUS_PER_TASK
+export OMP_PROC_BIND=spread
+export OMP_PLACES=cores
+srun --cpu-bind=cores --exclusive -o 123/256_pi_1_12_4.out -e 123/256_pi_1_12_4.err ./main 256 pi 0.001 22 json

@@ -1,0 +1,9 @@
+source /polusfs/setenv/setup.SMPI
+#BSUB -n 1
+#BSUB -J "SEQ_128_1"
+#BSUB -W 0:30
+#BSUB -o 123/128_1.out
+#BSUB -e 123/128_1.err
+#BSUB -R "span[ptile=1]"
+#BSUB -m "polus-c2-ib polus-c3-ib polus-c4-ib"
+OMP_NUM_THREADS=1 ./main 128 1 0.0001 22 json

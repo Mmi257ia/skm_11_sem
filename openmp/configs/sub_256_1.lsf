@@ -1,0 +1,14 @@
+source /polusfs/setenv/setup.SMPI
+#BSUB -J "OMP_256_1"
+#BSUB -W 0:15
+#BSUB -o 123/256_1.json
+#BSUB -e 123/256_1.err
+#BSUB -R "affinity[core(20)]"
+#BSUB -m "polus-c3-ib polus-c4-ib"
+OMP_NUM_THREADS=1 /polusfs/lsf/openmp/launchOpenMP.py ./main 256 1 0.001 22 json
+OMP_NUM_THREADS=2 /polusfs/lsf/openmp/launchOpenMP.py ./main 256 1 0.001 22 json
+OMP_NUM_THREADS=4 /polusfs/lsf/openmp/launchOpenMP.py ./main 256 1 0.001 22 json
+OMP_NUM_THREADS=8 /polusfs/lsf/openmp/launchOpenMP.py ./main 256 1 0.001 22 json
+OMP_NUM_THREADS=16 /polusfs/lsf/openmp/launchOpenMP.py ./main 256 1 0.001 22 json
+OMP_NUM_THREADS=20 /polusfs/lsf/openmp/launchOpenMP.py ./main 256 1 0.001 22 json
+OMP_NUM_THREADS=40 /polusfs/lsf/openmp/launchOpenMP.py ./main 256 1 0.001 22 json

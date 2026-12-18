@@ -1,0 +1,2 @@
+#!/bin/sh
+OMP_PLACES=cores OMP_PROC_BIND=spread OMP_NUM_THREADS=32 srun -N 1 --ntasks-per-node=1 --cpus-per-task=96 --cpu-bind=cores --exclusive -p high -o 123/256_1_32.out -e 123/256_1_32.err ./main 256 1 0.001 22 json

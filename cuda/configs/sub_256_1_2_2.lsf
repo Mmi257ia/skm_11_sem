@@ -1,0 +1,10 @@
+source /polusfs/setenv/setup.SMPI
+#BSUB -n 2
+#BSUB -J "CUDA_256_1_2"
+#BSUB -W 0:30
+#BSUB -o 123/256_1_2.out
+#BSUB -e 123/256_1_2.err
+#BSUB -R "span[ptile=2] affinity[numa(1):cpubind=core:membind=localonly]"
+#BSUB -gpu "num=2:mode=exclusive_process"
+#BSUB -m "polus-c2-ib polus-c3-ib polus-c4-ib"
+mpiexec -n 2 ./main 256 1 0.0001 22 json

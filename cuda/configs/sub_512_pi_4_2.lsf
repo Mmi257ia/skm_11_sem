@@ -1,0 +1,10 @@
+source /polusfs/setenv/setup.SMPI
+#BSUB -n 4
+#BSUB -J "CUDA_512_pi_4"
+#BSUB -W 0:30
+#BSUB -o 123/512_pi_4.out
+#BSUB -e 123/512_pi_4.err
+#BSUB -R "span[ptile=2] affinity[numa(1):cpubind=core:membind=localonly]"
+#BSUB -gpu "num=2:mode=exclusive_process"
+#BSUB -m "polus-c2-ib polus-c3-ib polus-c4-ib"
+mpiexec -n 4 ./main 512 pi 0.0001 22 json

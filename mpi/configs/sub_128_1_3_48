@@ -1,0 +1,2 @@
+#!/bin/sh
+OMP_NUM_THREADS=1 srun -N 3 --ntasks-per-node=48 --threads-per-core=1 --cpu-bind=cores -p high --exclusive -o 123/128_1_3_48.out -e 123/128_1_3_48.err ./main 128 1 0.001 22 json

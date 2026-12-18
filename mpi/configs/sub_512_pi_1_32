@@ -1,0 +1,2 @@
+#!/bin/sh
+OMP_NUM_THREADS=1 srun -N 1 --ntasks-per-node=32 --threads-per-core=1 --cpu-bind=cores -p high --exclusive -o 123/512_pi_1_32.out -e 123/512_pi_1_32.err ./main 512 pi 0.001 22 json
